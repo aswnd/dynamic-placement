@@ -1,0 +1,40 @@
+version: 1
+name: independent-objects
+description: Three objects have different geographic populations, exposing cross-object interference and concurrent moves.
+duration: 12m
+workloads:
+  - name: stable-eu
+    object: {kind: benchmark, id: 9, placement_hint: eu}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu: [{at: 0s, rps: 30}]
+      us: [{at: 0s, rps: 0}]
+      ap: [{at: 0s, rps: 0}]
+  - name: eu-to-us
+    object: {kind: benchmark, id: 10, placement_hint: eu}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu:
+        - {at: 0s, rps: 30}
+        - {at: 3m, rps: 0}
+      us:
+        - {at: 0s, rps: 0}
+        - {at: 3m, rps: 30}
+      ap: [{at: 0s, rps: 0}]
+  - name: eu-to-ap
+    object: {kind: benchmark, id: 11, placement_hint: eu}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu:
+        - {at: 0s, rps: 30}
+        - {at: 6m, rps: 0}
+      us: [{at: 0s, rps: 0}]
+      ap:
+        - {at: 0s, rps: 0}
+        - {at: 6m, rps: 30}

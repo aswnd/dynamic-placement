@@ -1,0 +1,39 @@
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=0.53cm,y=0.60cm,font=\scriptsize]
+    \node[anchor=south,font=\small\bfseries] at (5,1.0) {\shortstack{Relocation invocation\\duration}};
+    \node[anchor=south,font=\small\bfseries] at (17,1.0) {\shortstack{Client-observed\\completion gap}};
+    \foreach \x in {0,2,4,6,8,10} {
+      \draw[diagramline!25] (\x,0.5) -- (\x,-5.5);
+      \draw[diagramline!25] (\x+12,0.5) -- (\x+12,-5.5);
+      \node[anchor=north] at (\x,-5.6) {\x};
+      \node[anchor=north] at (\x+12,-5.6) {\x};
+    }
+    \foreach \y/\a/\b/\c/\d in {
+      0/5.123/7.318/8.443/3.170,
+      -1/3.830/6.702/8.867/3.330,
+      -2/3.637/7.384/8.489/3.304,
+      -3/3.567/6.662/9.229/3.104,
+      -4/3.974/7.552/8.090/3.733} {
+      \draw[diagramline] (\a,\y) -- (\b,\y);
+      \draw[diagramline] (12+\c,\y) -- (12+\d,\y);
+      \filldraw[draw=diagramline,fill=diagramblue] (\a,\y) circle (2.2pt);
+      \filldraw[draw=diagramline,fill=diagramorange] (\b,\y) circle (2.2pt);
+      \filldraw[draw=diagramline,fill=diagramblue] (12+\c,\y) circle (2.2pt);
+      \filldraw[draw=diagramline,fill=diagramorange] (12+\d,\y) circle (2.2pt);
+    }
+    \foreach \y/\r in {0/1,-1/2,-2/3,-3/4,-4/5} {
+      \node[anchor=east] at (-0.4,\y) {Run \r};
+    }
+    \node[anchor=north] at (5,-6.25) {seconds};
+    \node[anchor=north] at (17,-6.25) {seconds};
+    \filldraw[draw=diagramline,fill=diagramblue] (3,-8.0) circle (2.2pt);
+    \node[anchor=west] at (3.25,-8.0) {Drain-then-reassign};
+    \filldraw[draw=diagramline,fill=diagramorange] (12,-8.0) circle (2.2pt);
+    \node[anchor=west] at (12.25,-8.0) {Pre-copy};
+  \end{tikzpicture}
+  \caption{EU--US reference runs using the same workload and network settings. Lines connect runs with the same seed.
+    Client-observed completion gap spans the last success before commit to the first
+    target-served success.}
+  \label{fig:s2-reference-tradeoff}
+\end{figure}

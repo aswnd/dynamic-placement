@@ -1,0 +1,18 @@
+version: 1
+name: low-rate-ap-shift
+description: A sustained low-rate AP population probes demand-priced relocation over a longer intercontinental route.
+duration: 8m
+workloads:
+  - name: benchmark-13
+    object: {kind: benchmark, id: 13, placement_hint: eu}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu:
+        - {at: 0s, rps: 20}
+        - {at: 2m, rps: 0}
+      us: [{at: 0s, rps: 0}]
+      ap:
+        - {at: 0s, rps: 0}
+        - {at: 2m, rps: 6}

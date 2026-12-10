@@ -1,0 +1,26 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[sequence passive] (client) at (0,0) {Client};
+    \node[sequence service] (router) at (3.4,0) {Ingress node};
+    \node[sequence control] (etcd) at (6.5,0) {etcd};
+    \node[sequence service] (owner) at (9.6,0) {Owner runtime};
+    \node[sequence store] (postgres) at (12.8,0) {PostgreSQL};
+    \foreach \p in {client,router,etcd,owner,postgres}
+      \draw[sequence lifeline] (\p.south) -- ++(0,-7.4);
+
+    \draw[sequence message] (0,-1) -- node[sequence label] {\texttt{Invoke}(object, method)} (3.4,-1);
+    \draw[sequence message] (3.4,-2) -- node[sequence label] {lookup on cache miss} (6.5,-2);
+    \draw[sequence return] (6.5,-2.8) -- node[sequence label] {placement $(R,E,L)$} (3.4,-2.8);
+    \draw[sequence message] (3.4,-3.8) -- node[sequence label, pos=.76] {\texttt{InternalInvoke}\\placement + origin} (9.6,-3.8);
+    \node[sequence note] at (9.6,-4.65) {validate runtime, epoch, lease,\\recovery source, then admit};
+    \draw[sequence message] (9.6,-5.5) -- node[sequence label] {append mutation frame} (12.8,-5.5);
+    \draw[sequence return] (12.8,-6.15) -- node[sequence label] {committed} (9.6,-6.15);
+    \draw[sequence return] (9.6,-6.8) -- node[sequence label] {result} (3.4,-6.8);
+    \draw[sequence return] (3.4,-7.4) -- node[sequence label] {response} (0,-7.4);
+  \end{tikzpicture}
+  \caption{Normal invocation and routing sequence for a remotely placed object.
+  The receiving runtime validates cached placement evidence before execution,
+  and the response is released only after cluster-local persistence.}
+  \label{fig:normal-routing-sequence}
+\end{figure}

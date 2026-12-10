@@ -1,0 +1,21 @@
+\begin{table}[htbp]
+  \centering\small
+  \caption{Locust outcomes: 1{,}100 offers per trial, with no generator drops. Native probe requests are additional traffic and are excluded from these counts.}
+  \label{tab:s1-recovery-outcomes}
+  \begin{tabular}{@{}rrrrr@{}}
+    \toprule
+    Trial & Pause (s) & OK & Deadline exceeded & Unknown\\
+    \midrule
+    01 & 30 & 1098 & 2 & 0\\
+    02 & 45 & 990 & 109 & 1\\
+    03 & 60 & 1010 & 89 & 1\\
+    04 & 45 & 1004 & 89 & 7\\
+    05 & 60 & 993 & 106 & 1\\
+    06 & 30 & 1098 & 2 & 0\\
+    07 & 60 & 995 & 103 & 2\\
+    08 & 30 & 1098 & 2 & 0\\
+    09 & 45 & 1000 & 97 & 3\\
+    Total & --- & 9{,}286 & 599 & 15\\
+    \bottomrule
+  \end{tabular}
+\end{table}

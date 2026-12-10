@@ -1,0 +1,36 @@
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=0.65cm,y=0.48cm,font=\scriptsize]
+    \foreach \x in {0,2,4,6,8,10,12} {
+      \draw[diagramline!25] (\x,0.5) -- (\x,-10.5);
+      \node[anchor=north] at (\x,-10.6) {\x};
+    }
+    \foreach \y/\a/\b/\name in {
+      0/8.4890/3.3039/{Reference},
+      -1/8.3301/3.2552/{1 MiB state},
+      -2/10.2342/3.5827/{64 MiB state},
+      -3/8.6773/3.5441/{25 requests/s, 40\% writes},
+      -4/8.5578/3.3446/{100 requests/s, 10\% writes},
+      -5/7.6304/3.2505/{5\% writes},
+      -6/9.5795/4.1365/{50\% writes},
+      -7/9.5448/3.6706/{95\% writes},
+      -8/9.4911/3.4333/{1 KiB mutations},
+      -9/10.3159/4.1443/{64 KiB mutations},
+      -10/8.9049/3.3870/{EU--AP path}} {
+      \node[anchor=east] at (-0.3,\y) {\name};
+      \draw[diagramline!60] (\b,\y) -- (\a,\y);
+      \filldraw[draw=diagramline,fill=diagramblue] (\a,\y) circle (2.2pt);
+      \node[draw=diagramline,fill=diagramorange,rectangle,minimum size=4.4pt,inner sep=0pt] at (\b,\y) {};
+    }
+    \node[anchor=north] at (6,-11.4) {Client-observed completion gap (seconds)};
+    \filldraw[draw=diagramline,fill=diagramblue] (1,-13.1) circle (2.2pt);
+    \node[anchor=west] at (1.25,-13.1) {Drain-then-reassign};
+    \node[draw=diagramline,fill=diagramorange,rectangle,minimum size=4.4pt,inner sep=0pt] at (8,-13.1) {};
+    \node[anchor=west] at (8.25,-13.1) {Pre-copy};
+  \end{tikzpicture}
+  \caption{Median client-observed completion gap over five runs per mechanism and
+    configuration from Table~\ref{tab:relocation-experiment-matrix}. Other rows
+    vary the named settings from the reference. Lines connect configuration
+    medians. The shared reference executions are shown once.}
+  \label{fig:s2-sweep-interruption}
+\end{figure}

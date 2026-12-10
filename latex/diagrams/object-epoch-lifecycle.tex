@@ -1,0 +1,16 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[node distance=16mm and 23mm]
+    \node[diagram control, minimum width=29mm] (recovering) {$E$: \textsc{recovering}};
+    \node[diagram service, right=of recovering, minimum width=26mm] (active) {$E$: \textsc{active}};
+    \node[diagram store, right=of active, minimum width=25mm] (done) {$E$: \textsc{done}};
+    \node[diagram passive, below=of active, minimum width=29mm] (abandoned) {$E$: \textsc{abandoned}};
+
+    \draw[diagram arrow] (recovering) -- node[sequence label, above] {state ready} (active);
+    \draw[diagram arrow] (active) -- node[sequence label, above] {sealed, uploaded} (done);
+    \draw[diagram arrow] (recovering.south) |- node[sequence label, near end, above] {superseded} (abandoned.west);
+  \end{tikzpicture}
+  \caption{Lifecycle of one object epoch. \textsc{done} and \textsc{abandoned}
+  are terminal.}
+  \label{fig:object-epoch-lifecycle}
+\end{figure}

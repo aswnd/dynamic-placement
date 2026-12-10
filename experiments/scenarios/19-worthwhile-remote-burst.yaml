@@ -1,0 +1,17 @@
+version: 1
+name: worthwhile-remote-burst
+description: Extending scenario 12's US burst from 20 to 30 seconds tests when a round trip becomes worthwhile after pricing both cutovers.
+duration: 7m
+workloads:
+  - name: benchmark-19
+    object: {kind: benchmark, id: 19, placement_hint: eu}
+    methods: {read: 0.9, write: 0.1}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu: [{at: 0s, rps: 20}]
+      us:
+        - {at: 0s, rps: 0}
+        - {at: 2m, rps: 100}
+        - {at: 150s, rps: 0}
+      ap: [{at: 0s, rps: 0}]

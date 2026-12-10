@@ -1,0 +1,211 @@
+The tables below define the experiment configurations used in the results.
+EU, US, and AP denote the deployment clusters.
+
+\section{Stage 1}
+
+Unless noted otherwise, the serving runs use one EU-owned object, 16~MiB
+initial state, 4~KiB mutations, 50 EU requests/s, and 50\% writes. Hetzner
+hosts \texttt{S1-01}--\texttt{S1-15} and \texttt{S1-29}. Recovery configurations
+\texttt{S1-R30}, \texttt{S1-R45}, and \texttt{S1-R60} use Containernet.
+The identifiers group trials by source-pause duration: 30, 45, and 60~s,
+respectively. The injected-failure
+runs \texttt{S1-19}--\texttt{S1-28} use local Docker Compose.
+
+\begin{longtable}{@{}lp{0.78\textwidth}@{}}
+\toprule
+Run & Configuration or injected failure\\
+\midrule
+\endfirsthead
+\toprule
+Run & Configuration or injected failure (continued)\\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{S1-01} & Mixed reference: 25 EU and 25 US requests/s to one EU object.\\
+\texttt{S1-02} & EU-local capacity ramp, 10--600 requests/s.\\
+\texttt{S1-03} & US-to-EU forwarded capacity ramp, 10--600 requests/s.\\
+\texttt{S1-04} & EU-local read-heavy workload, 5\% writes.\\
+\texttt{S1-05} & EU-local balanced reference, 50\% writes and 4~KiB mutations.\\
+\texttt{S1-06} & EU-local write-heavy workload, 95\% writes.\\
+\texttt{S1-07} & Balanced reference with 1~KiB mutations.\\
+\texttt{S1-08} & Balanced reference with 64~KiB mutations, stopped after memory exhaustion.\\
+\texttt{S1-09} & Balanced reference with all traffic entering through US.\\
+\texttt{S1-10} & Balanced reference with all traffic entering through AP.\\
+\texttt{S1-11} & Balanced reference with traffic split equally among EU, US, and AP.\\
+\texttt{S1-12} & One EU object at 10 EU requests/s.\\
+\texttt{S1-13} & Ten EU objects at 10 EU requests/s each.\\
+\texttt{S1-14} & One object per cluster at 10 local requests/s each.\\
+\texttt{S1-15} & Ten objects per cluster at 10 local requests/s each.\\
+\texttt{S1-R30} & Three 1~MiB recovery trials with a 30~s source pause and independent client probes.\\
+\texttt{S1-R45} & Three 1~MiB recovery trials with a 45~s source pause and independent client probes.\\
+\texttt{S1-R60} & Three 1~MiB recovery trials with a 60~s source pause and independent client probes.\\
+\texttt{S1-19} & Owner crash after execution, before persistence.\\
+\texttt{S1-20} & Owner crash after persistence, before response.\\
+\texttt{S1-21} & Owner partition from etcd, lease loss, and stale-owner read.\\
+\texttt{S1-22} & Owner partition from cluster-local PostgreSQL during a write.\\
+\texttt{S1-23} & Owner partition from Garage during upload.\\
+\texttt{S1-24} & Recovery-node crash before target activation.\\
+\texttt{S1-25} & Recovery-node crash after source seal.\\
+\texttt{S1-26} & Recovery-node crash after PostgreSQL-tail upload.\\
+\texttt{S1-27} & Recovery-node crash after recording the source epoch done.\\
+\texttt{S1-28} & Recovery-node crash after target activation.\\
+\texttt{S1-29} & EU-local high-load capacity ramp, starting at 1{,}000 requests/s, stopped during overload.\\
+\texttt{S1-30} & Local Docker Compose closed read/write history: sequential barriers and concurrent calls through both EU nodes, with no fault.\\
+\texttt{S1-31} & Local Docker Compose closed read/write history spanning EU-1 lease-loss failover to EU-2.\\
+\end{longtable}
+
+\section{Stage 2}
+
+The performance reference is an EU-to-US relocation of a 16~MiB object with
+50 US requests/s, 20\% writes, and 4~KiB mutations. Runs \texttt{S2-01}--
+\texttt{S2-11} use drain-then-reassign. Runs \texttt{S2-12}--\texttt{S2-22}
+repeat the same configurations with pre-copy. The remaining runs exercise
+eager notification, pre-copy convergence, or local failure boundaries.
+Table~\ref{tab:s2-eager-notification} compares eager notification and pre-copy
+across ten Containernet pairs. Each pair uses the same workload settings and
+request seed, with one execution per mechanism on the same VM.
+
+\begin{longtable}{@{}lp{0.78\textwidth}@{}}
+\toprule
+Run & Mechanism and configuration or injected failure\\
+\midrule
+\endfirsthead
+\toprule
+Run & Mechanism and configuration or injected failure (continued)\\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{S2-01} & Drain-then-reassign with 1~MiB state.\\
+\texttt{S2-02} & Drain-then-reassign with 16~MiB reference.\\
+\texttt{S2-03} & Drain-then-reassign with 64~MiB state.\\
+\texttt{S2-04} & Drain-then-reassign with 25 requests/s, 40\% writes.\\
+\texttt{S2-05} & Drain-then-reassign with 100 requests/s, 10\% writes.\\
+\texttt{S2-06} & Drain-then-reassign with 5\% writes.\\
+\texttt{S2-07} & Drain-then-reassign with 50\% writes.\\
+\texttt{S2-08} & Drain-then-reassign with 95\% writes.\\
+\texttt{S2-09} & Drain-then-reassign with 1~KiB mutations.\\
+\texttt{S2-10} & Drain-then-reassign with 64~KiB mutations.\\
+\texttt{S2-11} & Drain-then-reassign with EU-to-AP relocation.\\
+\texttt{S2-12} & Pre-copy with 1~MiB state (paired with \texttt{S2-01}).\\
+\texttt{S2-13} & Pre-copy with 16~MiB reference (paired with \texttt{S2-02}).\\
+\texttt{S2-14} & Pre-copy with 64~MiB state (paired with \texttt{S2-03}).\\
+\texttt{S2-15} & Pre-copy with 25 requests/s, 40\% writes (paired with \texttt{S2-04}).\\
+\texttt{S2-16} & Pre-copy with 100 requests/s, 10\% writes (paired with \texttt{S2-05}).\\
+\texttt{S2-17} & Pre-copy with 5\% writes (paired with \texttt{S2-06}).\\
+\texttt{S2-18} & Pre-copy with 50\% writes (paired with \texttt{S2-07}).\\
+\texttt{S2-19} & Pre-copy with 95\% writes (paired with \texttt{S2-08}).\\
+\texttt{S2-20} & Pre-copy with 1~KiB mutations (paired with \texttt{S2-09}).\\
+\texttt{S2-21} & Pre-copy with 64~KiB mutations (paired with \texttt{S2-10}).\\
+\texttt{S2-22} & Pre-copy with EU-to-AP relocation (paired with \texttt{S2-11}).\\
+\texttt{S2-24} & Pre-copy with 95\% writes, 64~KiB mutations.\\
+\texttt{S2-25} & Pre-copy with 95\% writes, 256~KiB mutations.\\
+\texttt{S2-26} & Pre-copy with 95\% writes, 1~MiB mutations.\\
+\texttt{S2-27} & Drain-then-reassign with source crash after reservation.\\
+\texttt{S2-28} & Drain-then-reassign with source crash after mark-draining.\\
+\texttt{S2-29} & Drain-then-reassign with source crash after drain.\\
+\texttt{S2-30} & Drain-then-reassign with source crash after seal.\\
+\texttt{S2-31} & Drain-then-reassign with source crash after commit.\\
+\texttt{S2-32} & Pre-copy with source crash after reservation.\\
+\texttt{S2-33} & Pre-copy with source crash after mark-draining.\\
+\texttt{S2-34} & Pre-copy with source crash after drain.\\
+\texttt{S2-35} & Pre-copy with source crash after seal.\\
+\texttt{S2-36} & Pre-copy with source crash after commit.\\
+\texttt{S2-37} & Pre-copy with passive target crash after preparation.\\
+\texttt{S2-38} & Eager target notification fails after commit.\\
+\texttt{S2-39} & Drain-then-reassign with stale routing replayed before and after former-source restart.\\
+\texttt{S2-40} & Pre-copy with stale routing replayed before and after former-source restart.\\
+\texttt{S2-41} & Pre-copy with one missing final Garage frame recovered onto the passive prefix.\\
+\texttt{S2-42} & Pre-copy with two missing final Garage frames recovered onto the passive prefix.\\
+\texttt{S2-43} & Pre-copy with the streamed prefix extended by two writes, then one final frame recovered.\\
+\texttt{S2-44} & Drain-then-reassign with closed local read/write history spanning EU--US handover.\\
+\texttt{S2-45} & Pre-copy with the same closed local read/write history protocol.\\
+\end{longtable}
+
+\section{Scenario Definition Example}
+\label{app:scenario-definition}
+
+Listing~\ref{lst:scenario-example} shows a benchmark workload in which the
+offered load shifts from EU to US after three minutes while total request rate
+remains constant.
+
+\begin{lstlisting}[float=tbp, caption={Example workload scenario}, label={lst:scenario-example}]
+version: 1
+name: abrupt-region-shift
+description: Constant offered load shifts from EU to US.
+duration: 8m
+workloads:
+  - name: benchmark-3
+    object: {kind: benchmark, id: 3, placement_hint: eu}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu:
+        - {at: 0s, rps: 60}
+        - {at: 3m, rps: 0}
+      us:
+        - {at: 0s, rps: 0}
+        - {at: 3m, rps: 60}
+      ap: [{at: 0s, rps: 0}]
+\end{lstlisting}
+
+\section{WAN Characterization}
+\label{app:wan-characterization}
+
+\paragraph{Network latency.}
+ICMP probes were sent once per second, with directed paths sampled
+concurrently by source.
+
+\begin{table}[ht]
+  \centering
+  \caption{Mean directed ICMP round-trip time in milliseconds (60 samples per
+  path, 0\% packet loss on every path). S denotes a system VM and L the
+  load-generator VM in its cluster.}
+  \label{tab:hetzner-rtt}
+  \small
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    Source $\backslash$ destination & FSN-S & FSN-L & ASH-S & ASH-L & SIN-S & SIN-L\\
+    \midrule
+    FSN-S & -- & 0.399 & 106.477 & 106.430 & 172.291 & 172.689\\
+    FSN-L & 0.432 & -- & 106.497 & 106.614 & 172.898 & 173.122\\
+    ASH-S & 106.513 & 106.527 & -- & 0.464 & 223.213 & 223.201\\
+    ASH-L & 106.438 & 106.573 & 0.374 & -- & 218.005 & 218.043\\
+    SIN-S & 172.317 & 172.864 & 223.166 & 217.956 & -- & 0.486\\
+    SIN-L & 172.734 & 173.097 & 223.107 & 217.981 & 0.384 & --\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Network bandwidth.}
+The \texttt{iperf3} measurements use two off-experiment batches of three
+sequential runs per directed condition. Throughput uses decimal Mbit/s.
+
+\begin{table}[ht]
+  \centering
+  \caption[Receiver-side TCP throughput on the Swarm overlay]{Receiver-side TCP throughput over the Docker Swarm overlay in
+  Mbit/s. Each cell reports median [first quartile--third quartile] over six
+  30-second measurements.}
+  \label{tab:hetzner-bandwidth}
+  \small
+  \begin{tabular}{@{}llrr@{}}
+    \toprule
+    Source & Destination & One stream & Eight streams\\
+    \midrule
+    EU & US & 215.2 [214.1--216.7] & 1074.0 [1041.2--1097.1]\\
+    US & EU & 212.4 [212.3--215.7] & 1239.9 [1204.4--1262.2]\\
+    EU & AP & 124.3 [121.2--125.8] & 1001.8 [979.5--1036.0]\\
+    AP & EU & 122.4 [120.4--128.4] & 895.2 [859.6--952.6]\\
+    US & AP & 94.9 [76.0--99.9] & 724.3 [542.3--882.0]\\
+    AP & US & 102.9 [27.8--104.8] & 394.9 [35.0--759.4]\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+For AP--US, observed throughput ranged from 0.8 to 117.2~Mbit/s with one
+stream and from 3.4 to 929.2~Mbit/s with eight streams. Low observations are
+retained. RTT and throughput measurements characterize complete directed
+overlay paths.

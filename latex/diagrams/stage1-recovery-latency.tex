@@ -1,0 +1,12 @@
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/stage1/recovery-boundaries.pdf}
+  \caption[Recovery readiness and client completion across pause durations.]{All
+    nine 1~MiB Containernet recovery trials, timed from pause-command start.
+    Independent native clients through the gateway receive successful replacement
+    responses before source unpause. Locust completions lag despite replacement
+    readiness. With longer pauses they resume before the source is unpaused.
+    Lines connect readiness to first Locust success, not an interval without
+    successful service to every client.}
+  \label{fig:stage1-recovery-latency}
+\end{figure}

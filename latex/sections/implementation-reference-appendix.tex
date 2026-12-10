@@ -1,0 +1,233 @@
+\section{Control-Plane Record Layouts}
+\label{app:control-plane-records}
+
+These Go records implement the ownership and recovery metadata described in
+Chapter~\ref{ch:design}. Their fields identify assignments and history
+boundaries. Object values are stored separately in PostgreSQL and Garage.
+
+  \begin{lstlisting}[language=Go, caption={Runtime Record}, label={lst:runtime-record}]
+  type RuntimeRecord struct {
+    RuntimeAddress    string
+    ClusterID         string
+    PlacementDisabled bool
+  }
+  \end{lstlisting}
+
+  \begin{lstlisting}[language=Go, caption={Placement Record}, label={lst:placement-record}]
+  type PlacementRecord struct {
+    RuntimeID   string
+    ClusterID   string
+    ObjectEpoch uint64
+    Draining    bool
+  }
+  \end{lstlisting}
+
+  \begin{lstlisting}[language=Go, caption={Object Record}, label={lst:object-record}]
+  type ObjectRecord struct {
+    CurrentObjectEpoch         uint64
+    LatestActivatedObjectEpoch uint64
+  }
+  \end{lstlisting}
+
+  \begin{lstlisting}[language=Go, caption={Object Epoch Record}, label={lst:object-epoch-record}]
+  type ObjectEpochRecord struct {
+    RuntimeID                 string
+    RuntimeLeaseID            int64
+    ClusterID                 string
+    RecoverySourceObjectEpoch uint64
+    RecoverySourceClusterID   string
+    State                     ObjectEpochState
+    FinalSequence             uint64
+  }
+  \end{lstlisting}
+
+\section{gRPC Method Definitions}
+
+The node uses gRPC for public invocation and forwarding. The following
+schematic messages record the concrete field numbers. Chapter~\ref{ch:design} describes their roles in routing and ownership
+validation.
+
+  \begin{lstlisting}[language={}, caption={Invoke Request and Response Fields (schematic)}, label={lst:invoke-rpc}]
+  message InvokeRequest {
+    string object_kind = 1
+    uint64 object_id = 2
+    string method = 3
+    bytes payload = 4
+    string placement_hint_cluster_id = 5
+    bytes request_id = 6
+  }
+  message InvokeResponse { bytes payload = 1 }
+  \end{lstlisting}
+
+  \begin{lstlisting}[language={}, caption={InternalInvoke Request and Response Fields (schematic)}, label={lst:internal-invoke-rpc}]
+  message Placement {
+    string runtime_id = 1
+    uint64 object_epoch = 2
+    int64 lease_id = 3
+    string cluster_id = 4
+    string runtime_address = 5
+    uint64 recovery_source_object_epoch = 6
+    string recovery_source_cluster_id = 7
+    string object_kind = 8
+    uint64 object_id = 9
+    int64 lease_ttl_seconds = 10
+  }
+  message InternalInvokeRequest {
+    Placement placement = 1
+    string method = 2
+    bytes payload = 3
+    string origin_cluster_id = 4
+    bytes request_id = 5
+  }
+  message InternalInvokeResponse { bytes payload = 1 }
+  \end{lstlisting}
+
+
+\section{Benchmark Object Interface}
+\label{sec:benchmark-interface}
+
+The benchmark object exposes configuration, write, read, membership, and audit
+methods through the invocation interface.
+
+The \texttt{configure} method takes a JSON payload specifying
+\texttt{initial\_state\_bytes}. It creates deterministic initial
+bytes and their digest before traffic begins. Repeating the same configuration
+is idempotent, while requesting a different initial size for an already
+configured object is rejected. The \texttt{write} method takes a versioned
+binary payload containing a 16-byte operation ID followed by the mutation
+bytes. A new write stores the mutation and advances the sequence and SHA-256
+chain using the previous digest, operation ID, and mutation digest. Retrying
+the same ID with the same bytes does not append another mutation, while reuse
+with different bytes is rejected. Its JSON response includes the operation
+ID, sequence, preceding and resulting chain digests, and aggregate state
+statistics.
+
+The \texttt{read} method returns the current operation count and chain digest
+without modifying state or returning the initial bytes. It exposes the history
+prefix observed by the serving activation. The \texttt{contains} method takes
+JSON containing operation IDs and returns a corresponding list of membership
+results. The \texttt{audit} method scans the stored initial bytes and writes,
+then reconstructs their digests and ordered chain to validate byte counts,
+operation counts, sequence continuity, and each chain link. It returns the
+validation result and any detected problems. This full scan is used after the
+run's traffic or probes for state verification.
+
+
+\section{Controller Observation and Snapshot Handling}
+\label{app:controller-bookkeeping}
+
+After a request is successfully enqueued at an activation, the runtime offers
+its object kind, ID, epoch, and original ingress cluster to a bounded
+controller-command queue. The offer does not wait for policy processing.
+Invalid observations, fencing, or a full queue can cause drops, which are
+logged. The controller processes observations serially and ignores those
+from older epochs.
+
+The first processed observation starts an asynchronous load of the newest
+compatible Garage demand snapshot through the current epoch. A failed load
+is retried after a later observation. The controller decays restored weights
+and merges observations received during loading. It maintains these weights
+regardless of the selected policy.
+
+On each nominal 10-second tick, the controller attempts to upload an immutable,
+versioned snapshot if observations or an epoch change have modified the
+weights. Decay alone does not trigger upload. Failed uploads are retried at
+a later tick, and relocation does not synchronously flush a snapshot.
+
+The pre-action residency and epoch check does not reserve the object.
+Concurrent attempts can pass it, but only one later reserves the activation.
+If the requested cluster has no eligible runtime, the move does not start.
+A local fallback advances the in-memory demand-state epoch, while a remote
+successor reloads history on its first observation.
+
+
+\section{Prototype Implementation}
+\label{sec:prototype-implementation}
+
+Chapter~\ref{ch:design} defines the ownership protocol, request ordering, and
+placement algorithms. This section records the concrete interfaces and tuning
+choices of the evaluated Go prototype. These values affect resource use and
+timing.
+
+\subsection{Storage Change Batches}
+
+The runtime records mutations through the object interface in
+Section~\ref{subsec:application-object-interface} as change batches for ordered
+persistence and replay.
+
+\begin{lstlisting}[language=Go, caption={Storage ChangeBatch}, label={lst:change-batch}]
+  type ChangeKind uint8
+
+  const (
+    PutChange ChangeKind = iota + 1
+    DeleteChange
+  )
+
+  type Change struct {
+    Kind  ChangeKind
+    Value []byte
+  }
+
+  type ChangeBatch struct {
+    Sequence uint64
+    Changes  map[string]Change
+    Noop     bool
+  }
+\end{lstlisting}
+
+\subsection{Buffering and Checkpoint Parameters}
+
+The placement controller uses a 1,024-entry command queue. Observation offers
+are nonblocking, so a full queue drops observations, allowing request processing
+to continue. Drop counters expose the resulting loss of policy input.
+
+The upload worker flushes at 1,024 frames, about 16~MiB, after five seconds,
+or when the queue closes. The byte threshold is soft, so a single oversized
+frame forms its own batch.
+
+The checkpoint worker attempts a checkpoint when the activation becomes ready
+and checks again 30 seconds after each attempt. It creates a new checkpoint
+when at least 5,000 uploaded frames have accumulated since the latest
+checkpoint, possibly across epochs. Failed attempts are logged and retried
+at the next check.
+
+\subsection{Lease Timing Parameters}
+
+Runtime registrations and placements share a native 15-second etcd lease.
+The prototype uses $\epsilon=1\,\mathrm{s}$ in the local deadline construction
+and begins renewal after one third of the remaining time. Deployment must
+satisfy the clock-rate and effective-fencing bounds in
+Assumption~\ref{ass:lease-timing} within this margin.
+
+\section{Routing Cache and Invocation Handling}
+\label{app:routing-details}
+
+Recently used placements are cached in memory until their reported remaining lease lifetime expires. An etcd placement watch invalidates changed entries. When a request uses a cached entry after more than half its lifetime has elapsed, the router refreshes it in the background. Unused entries are not refreshed periodically. Concurrent cache misses for the same object share one etcd lookup to avoid duplicate reads.
+
+Remote node connections are established on demand and reused to avoid a new
+TCP handshake for each forwarded request. Endpoint identity checks prevent a
+stale connection from sending a request to a different runtime at the same
+address.
+
+The router includes the resolved placement with the request. Local calls enter the node's incarnation, while remote calls use \texttt{InternalInvoke}. Both carry the ingress cluster as a demand signal. The placement identifies the object, runtime, cluster, epoch, recovery source, lease, and remaining TTL. The destination checks the target runtime, epoch, recovery source, and matching unexpired local lease. An existing activation also compares the forwarded ownership tuple with its admitted placement.
+
+The router uses \texttt{ABORTED} only for a definite rejection before execution. It evicts the placement and retries with backoff while the caller waits. A connection failure before sending and an endpoint identity mismatch also produce \texttt{ABORTED}. Handler errors using the reserved codes \texttt{ABORTED} or \texttt{FAILED\_PRECONDITION} are translated to \texttt{UNKNOWN}.
+
+\section{Conditional Persistence}
+\label{app:conditional-persistence}
+
+PostgreSQL stores a sealed flag, committed sequence head, authorized activation generation, and JSON mutation frames keyed by epoch and sequence. Each append locks the epoch row and requires that the epoch is unsealed, the generation matches, and the frame has the next sequence number. Identical retries succeed, while gaps and conflicts fail.
+
+\section{Forecast Client and Input Handling}
+\label{app:forecast-client}
+
+The proactive policy uses forecast demand to evaluate a sequence of possible
+placements over its planning horizon. On each nominal $T=10\,\mathrm{s}$
+controller tick, it requests an HTTP forecast for each observed object in
+sequence. Slow responses or a large number of objects can delay later
+evaluations. The requested horizon is 120 seconds, with samples spaced
+$\delta=10\,\mathrm{s}$ apart, for 12 samples from the experiment service. The
+client times out after 3 seconds. The policy uses the samples at this fixed
+spacing without checking the response length or supplied offsets. Nonpositive
+forecast rates contribute zero. A forecast failure, empty response, or missing
+RTT results in no move.

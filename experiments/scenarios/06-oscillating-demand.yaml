@@ -1,0 +1,26 @@
+version: 1
+name: oscillating-demand
+description: Regional dominance alternates repeatedly to expose unstable placement or excessive relocation.
+duration: 12m
+workloads:
+  - name: benchmark-6
+    object: {kind: benchmark, id: 6, placement_hint: eu}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu:
+        - {at: 0s, rps: 50}
+        - {at: 2m, rps: 10}
+        - {at: 4m, rps: 50}
+        - {at: 6m, rps: 10}
+        - {at: 8m, rps: 50}
+        - {at: 10m, rps: 10}
+      us:
+        - {at: 0s, rps: 10}
+        - {at: 2m, rps: 50}
+        - {at: 4m, rps: 10}
+        - {at: 6m, rps: 50}
+        - {at: 8m, rps: 10}
+        - {at: 10m, rps: 50}
+      ap: [{at: 0s, rps: 0}]

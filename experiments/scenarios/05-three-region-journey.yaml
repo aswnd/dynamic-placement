@@ -1,0 +1,21 @@
+version: 1
+name: three-region-journey
+description: The dominant population moves from EU to US and then to AP in one run.
+duration: 15m
+workloads:
+  - name: benchmark-5
+    object: {kind: benchmark, id: 5, placement_hint: eu}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu:
+        - {at: 0s, rps: 50}
+        - {at: 4m, rps: 0}
+      us:
+        - {at: 0s, rps: 0}
+        - {at: 4m, rps: 50}
+        - {at: 9m, rps: 0}
+      ap:
+        - {at: 0s, rps: 0}
+        - {at: 9m, rps: 50}

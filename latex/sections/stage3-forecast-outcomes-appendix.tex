@@ -1,0 +1,75 @@
+\FloatBarrier
+\section{Repeated Forecast Outcomes}
+
+This appendix reports 400 forecast-sensitivity executions and their
+corresponding five-seed policy references. All executions passed their audits
+and single-active invariant checks.
+
+Forecast comparisons pair each
+execution with the perfect-forecast reference using the same request seed
+and VM, following the method in
+Section~\ref{subsubsec:evaluation-policy-comparison}.
+
+\input{tables/forecast-outcomes-table}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Paired latency increase over static for proactive aware in the
+    short-burst scenario at amplitude error 0.8 and zero phase error.
+    Values are in milliseconds per offered request, paired across five seeds.}
+  \label{tab:stage3-forecast-static-ci}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    Scenario & Mean increase & Pointwise 95\% CI\\
+    \midrule
+    12 & 2.02 & [0.03, 4.01]\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+
+\FloatBarrier
+\section{Forecast Reconstruction and Latency Crossings}
+
+Forecast samples are reconstructed from each run's scenario, error seed
+(1--5), and recorded forecast issue indices. Duplicate observations of the
+same object and issue index are counted once. Figure~\ref{fig:stage3-forecast-leads}
+pools the recorded issues and clusters across five scenarios, two proactive
+variants and five seeds, giving 50 runs per condition. Forecast-sample counts
+weight MAE and mean absolute phase offset. RMSE is obtained by pooling
+squared errors before taking the square root.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{First tested separate-sweep level whose paired pointwise 95\% confidence
+    interval supports higher mean latency with noisy forecasting than with
+    the reference. Perfect denotes the
+    same proactive policy with zero forecast error. Separate sweeps test 0.2,
+    0.4, and 0.8. A dash denotes no qualifying tested level.}
+  \label{tab:stage3-forecast-crossovers}
+  \resizebox{\textwidth}{!}{\input{tables/forecast-crossovers-table}}
+\end{table}
+
+\FloatBarrier
+\section{Changed Destination Sequences}
+\label{app:forecast-decision-details}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Forecast-error executions with changed destination sequences.
+    Reference moves use the same-seed perfect forecast. The gradual-shift
+    sequences revisit EU and end in US. Short-burst sequences make an
+    EU--US--EU round trip.}
+  \label{tab:stage3-changed-sequences}
+  \begin{tabular}{@{}llrrrr@{}}
+    \toprule
+    Scenario & Policy & $(q_a,b)$ & Seed & Moves & Reference moves\\
+    \midrule
+    04 & Proactive free & $(0.8,0)$ & 1 & 5 & 1\\
+    04 & Proactive free & $(0.8,0)$ & 3 & 3 & 1\\
+    04 & Proactive free & $(0.4,0.4)$ & 1 & 3 & 1\\
+    12 & Proactive aware & $(0.4,0)$ & 4 & 2 & 0\\
+    12 & Proactive aware & $(0.8,0)$ & 4 & 2 & 0\\
+    \bottomrule
+  \end{tabular}
+\end{table}

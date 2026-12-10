@@ -1,0 +1,63 @@
+\begin{figure}[htbp]
+\centering
+
+\colorlet{cIngress}{diagramblue}
+\colorlet{cRouting}{diagramorange}
+\colorlet{cGate}{diagramgray}
+\colorlet{cExecution}{diagramgreen}
+\colorlet{cReturn}{diagramred}
+\colorlet{cResidual}{diagramline!35}
+
+% Segment widths are means in milliseconds multiplied by this common scale.
+% Thus both the segments and the total bar lengths remain proportional.
+\newcommand{\mscale}{0.105}
+\newcommand{\segment}[3]{%
+  \pgfmathsetmacro{\nextx}{\barx+(#2)*\mscale}%
+  \path[fill=#1,draw=diagramline,thin]
+    (\barx,\bary) rectangle (\nextx,\bary+.48);
+  \xdef\barx{\nextx}%
+}
+\newcommand{\latencybar}[9]{%
+  \node[anchor=east,align=right,font=\scriptsize] at (-.15,#1+.24) {#2};
+  \def\barx{0}\def\bary{#1}%
+  \segment{cIngress}{#3}{ingress}%
+  \segment{cRouting}{#4}{routing}%
+  \segment{cGate}{#5}{gate}%
+  \segment{cExecution}{#6}{execution}%
+  \segment{cReturn}{#7}{return}%
+  \segment{cResidual}{#8}{residual}%
+  \node[anchor=west,font=\scriptsize] at (\barx+.10,#1+.24) {\pgfmathprintnumber[fixed,precision=3]{#9}\,ms};
+}
+
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize]
+  % Common-length-scale bars; the small negative residual on local 600 RPS
+  % intentionally retracts the final edge by its signed mean.
+  \latencybar{3.00}{Local, 50 RPS}{0.28601}{0.05873}{0.03749}{1.43331}{2.04123}{0.01621}{3.87298}
+  \latencybar{2.25}{Local, 600 RPS}{0.26449}{0.04957}{2.05998}{1.22207}{2.23397}{-0.01705}{5.81303}
+  \latencybar{1.50}{Forwarded, 50 RPS}{0.75929}{55.11362}{0.03874}{1.54906}{55.89420}{0.02480}{113.37971}
+  \latencybar{0.75}{Forwarded, 600 RPS}{0.35161}{55.20978}{2.29771}{1.25132}{55.72556}{0.01978}{114.85576}
+
+  \foreach \x in {0,20,...,120} {
+    \pgfmathsetmacro{\xx}{\x*\mscale}
+    \draw[diagramline] (\xx,.55)--(\xx,.45);
+    \node[anchor=north,font=\scriptsize] at (\xx,.43) {\x};
+  }
+  \draw[diagramline] (0,.55)--(12.6,.55);
+  \node[anchor=north,font=\scriptsize] at (6.3,.08) {mean observed request latency (ms)};
+\end{tikzpicture}
+}
+\par\smallskip
+{\scriptsize\begin{tabular}{lll}
+  \textcolor{cIngress}{\rule{1em}{.7em}} Ingress &
+  \textcolor{cRouting}{\rule{1em}{.7em}} Routing &
+  \textcolor{cGate}{\rule{1em}{.7em}} Enqueue/output gate\\
+  \textcolor{cExecution}{\rule{1em}{.7em}} Execution/persistence &
+  \textcolor{cReturn}{\rule{1em}{.7em}} Return &
+  \textcolor{cResidual}{\rule{1em}{.7em}} Residual
+\end{tabular}}
+\caption{Mean request-latency components at the completed 50 and
+  600~requests/s local and forwarded plateaus (\texttt{S1-02}/\texttt{S1-03}).
+  The negative residual at local 600 retracts the bar. It is not service time.}
+\label{fig:stage1-capacity-latency}
+\end{figure}

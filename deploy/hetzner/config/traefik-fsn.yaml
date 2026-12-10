@@ -1,0 +1,11 @@
+http:
+  routers:
+    grpc:
+      entryPoints: [grpc]
+      rule: Path(`/prototype.node.v1.NodeService/Invoke`)
+      service: nodes
+  services:
+    nodes:
+      loadBalancer:
+        servers:
+          - url: h2c://node-fsn:9090

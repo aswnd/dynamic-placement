@@ -1,0 +1,224 @@
+The measurement harness records node activity as schema-versioned JSON events.
+This appendix records the orchestration procedure, event names, and relocation
+stages used by the analysis in Chapter~\ref{ch:evaluation-methodology}.
+
+\section{Run Orchestration and Relocation Invocation}
+\label{app:harness-operation}
+
+A run-specific Python driver configures or resets the deployment, assigns run
+and object IDs, selects the policy and mechanism, prepares the benchmark object,
+and checks deployment health where applicable. Stage~2 performance runs reset
+durable state and redeploy. Stage~1 performance runs reuse stores with fresh
+object IDs. For Stage~2 relocation performance, the driver
+saves proof that the initial state reached Garage before traffic or intervention.
+Recovery timing instead uses fresh Containernet topologies and confirms source
+execution before the pause. No controlled write tail is introduced.
+Archived manifests retain earlier, underestimated clock-error bounds.
+The retained cross-host invariant checks were rerun using the Chrony formula
+in Chapter~\ref{ch:evaluation-methodology}. All 131 checks passed, and all 55
+paired pre-copy completion-gap advantages survived the corresponding timing
+sensitivity analysis.
+
+The driver starts the appropriate request source, performs any explicit
+intervention, collects client and node records, attempts final audits and
+invariant checks, and saves the configuration and outcome. Batch launchers
+schedule these drivers.
+
+For an explicit move, the driver invokes \texttt{stale-invoke relocate} inside
+the source node container. The helper sends one identity-protected
+\texttt{InternalRelocate} RPC directly to that node, naming the object kind,
+ID, and destination cluster. Driver timestamps bracket the remote helper invocation and therefore
+include helper overhead and the RPC wait. Policy-driven moves originate
+inside the node. The offline-planner driver issues the same relocation RPC at
+the times in its computed plan.
+
+\section{Node Events}
+
+Nodes emit schema-versioned JSON events with timestamps, node identity, and
+object, epoch, runtime, and request identifiers where applicable. Paired
+start/end events record outcomes and process-local monotonic durations.
+Execution records span handler execution through PostgreSQL persistence.
+Readiness, fencing, and policy decisions are recorded as individual events.
+The tables below list the event and stage names.
+
+A relocation's \texttt{operation\_id} links its source stages, including
+selection, reservation, preparation, draining, sealing, placement commit, and
+handover. A \texttt{session\_id} links passive target preparation to the source.
+The \texttt{recommendation\_id} field links policy decisions to executed moves.
+
+{\footnotesize
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}p{0.36\textwidth}>{\raggedright\arraybackslash}p{0.40\textwidth}@{}}
+  \caption{Structured node events used by the measurement harness. Events are
+  emitted when the corresponding activity occurs, not on every request.}
+  \label{tab:node-instrumentation}\\
+  \toprule
+  Activity & Event name & Description\\
+  \midrule
+  \endfirsthead
+  \toprule
+  Activity & Event name & Description\\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  Normal execution & \texttt{placement\_cache\_lookup} & Cache hit or miss and placement lookup time.\\
+  Normal execution & \texttt{placement\_etcd\_refresh} & Etcd refresh when needed.\\
+  Normal execution & \texttt{activation\_lookup} & Activation lookup time.\\
+  Normal execution & \texttt{activation\_enqueue\_wait} & Wait before serial execution.\\
+  Normal execution & \texttt{activation\_output\_queue\_wait} & Wait before persistence.\\
+  Normal execution & \texttt{object\_execution} & Paired request, object, epoch, runtime,
+    and method records spanning execution through PostgreSQL persistence.
+    The end record includes outcome and persistence sequence.\\
+  \midrule
+  Activation and upload & \texttt{activation\_startup} & Timed initialization stages.\\
+  Activation and upload & \texttt{activation\_ready} & Target epoch ready to serve.\\
+  Activation and upload & \texttt{durability\_upload} & Asynchronous Garage upload progress.\\
+  Activation and upload & \texttt{activation\_upload} & Upload work during a drain.\\
+  \midrule
+  Runtime lease & \texttt{runtime\_incarnation\_started} & Installed lease, runtime identity, and validity deadline.\\
+  Runtime lease & \texttt{runtime\_lease\_renewed} & Extended lease validity deadline.\\
+  Runtime lease & \texttt{runtime\_fenced} & Runtime loses serving authority, with reason and fence time.\\
+  Runtime lease & \texttt{runtime\_incarnation\_stopped} & Runtime stopped, with reason.\\
+  \midrule
+  Failover & \texttt{failure\_detected} & Prior owner's lease is absent.\\
+  Failover & \texttt{placement\_reassigned} & New runtime and epoch assigned.\\
+  Failover & \texttt{recovery\_postgres} & Source sealing and PostgreSQL tail recovery stages.\\
+  Failover & \texttt{recovery\_garage} & Garage inspection, download, and tail upload stages.\\
+  Failover & \texttt{replay} & Reconstruction of the recovered state.\\
+  Failover & \texttt{activation\_ready} & Recovered epoch ready to serve. Recovery events share a \texttt{recovery\_id}.\\
+  \midrule
+  Relocation & \texttt{relocation\_stage} & Source-side stages linked by \texttt{operation\_id}, detailed below.\\
+  Relocation & \texttt{precopy\_target\_stage} & Passive target preparation stages.\\
+  Relocation & \texttt{activation\_drain} & Execution, persistence, upload, and checkpoint drain work.\\
+  Relocation & \texttt{activation\_upload} & Upload work and transfer detail.\\
+  Relocation & \texttt{precopy\_stream\_stop\_armed} & Suffix-fault test arms a stream stop after a sequence.\\
+  Relocation & \texttt{precopy\_stream\_stopped} & Suffix-fault test withholds a frame, recording the last sequence.\\
+  \midrule
+  Policy & \texttt{policy\_decision} & Candidate, stay/move decision, reason, weights or forecast inputs, and estimated costs.\\
+  Policy & \texttt{policy\_action} & Execution or skip of a recommendation. A \texttt{recommendation\_id} links decisions, actions, and policy moves.\\
+  Policy & \texttt{policy\_observations\_dropped} & Counts of lost demand observations.\\
+  \midrule
+  Fault injection & \texttt{failpoint\_triggered} & Configured boundary, hit count, and crash or error action.\\
+  Fault injection & \texttt{failpoint\_error} & One-shot marker creation failed. The configured fault did not fire.\\
+\end{longtable}
+}
+
+\section{Relocation Stages}
+
+Source stages are linked by operation ID, and passive target stages by
+session ID.
+
+{\footnotesize
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.18\textwidth}>{\raggedright\arraybackslash}p{0.38\textwidth}>{\raggedright\arraybackslash}p{0.37\textwidth}@{}}
+  \caption{Relocation stage names and their measured work. Target-side rows are \texttt{precopy\_target\_stage}. Other rows are \texttt{relocation\_stage}.}
+  \label{tab:relocation-stages}\\
+  \toprule
+  Activity & Stage & Description\\
+  \midrule
+  \endfirsthead
+  \toprule
+  Activity & Stage & Description\\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  Both mechanisms & \texttt{total} & Full source relocation operation.\\
+  Both mechanisms & \texttt{select\_target} & Availability preflight for drain-then-reassign. Pinned passive target for pre-copy.\\
+  Both mechanisms & \texttt{reserve\_source} & Reserve the source object for relocation.\\
+  \midrule
+  Pre-copy source & \texttt{precopy\_session} & Create a passive transfer session.\\
+  Pre-copy source & \texttt{precopy\_attach} & Attach the source stream to the target.\\
+  Pre-copy source & \texttt{precopy\_attach\_queue} & Queue the stream attachment.\\
+  Pre-copy source & \texttt{precopy\_attach\_ack} & Await the target's attachment acknowledgment.\\
+  Pre-copy source & \texttt{precopy\_catchup} & Bring passive state up to the source's baseline.\\
+  \midrule
+  Both mechanisms & \texttt{mark\_draining} & Begin the draining transition.\\
+  Both mechanisms & \texttt{mark\_draining\_etcd} & Persist the draining state in etcd.\\
+  Both mechanisms & \texttt{fence\_admission} & Stop admitting new source requests.\\
+  Both mechanisms & \texttt{drain} & Wait for admitted work to finish.\\
+  Both mechanisms & \texttt{drain\_execution} & Finish serialized execution.\\
+  Both mechanisms & \texttt{drain\_persistence} & Finish PostgreSQL persistence.\\
+  Both mechanisms & \texttt{drain\_upload} & Finish outstanding upload work.\\
+  Both mechanisms & \texttt{seal} & Seal the source epoch and final sequence.\\
+  Both mechanisms & \texttt{commit} & Commit the new placement.\\
+  Both mechanisms & \texttt{cutover} & Draining transition through placement commit.\\
+  Both mechanisms & \texttt{downtime} & Draining transition through the source's observation of the target's lease-bound readiness marker.\\
+  \midrule
+  After commit & \texttt{handover} & Deliver the committed suffix to the prepared pre-copy target, if still selected.\\
+  After commit & \texttt{source\_finalize} & Retire source-local placement and distribute the change.\\
+  After commit & \texttt{prepare\_target} & Eager target notification or local fallback. Absent for ordinary lazy startup.\\
+  Failure path & \texttt{restart\_object} & Complete and reassign the draining object locally after a failed move.\\
+  \midrule
+  Pre-copy target & \texttt{prepare\_baseline} & Target baseline preparation: load the passive baseline and prepare the local epoch. Nested within source preparation, not its full duration.\\
+  Pre-copy target & \texttt{download\_garage\_baseline} & Fetch the Garage prefix, if needed.\\
+  Pre-copy target & \texttt{materialize\_baseline} & Reconstruct the baseline from the prefix, if needed.\\
+  Pre-copy target & \texttt{load\_baseline} & Load or reuse baseline state.\\
+  Pre-copy target & \texttt{prepare\_local\_epoch} & Prepare target-side PostgreSQL state, if configured.\\
+  Pre-copy target & \texttt{accept\_handover} & Accept the committed handover.\\
+\end{longtable}
+}
+
+\section{Failpoint Configuration}
+\label{sec:failpoint-reference}
+
+The \texttt{name@N} syntax fires on hit $N$, with the first hit as the default.
+Crash points exit with code 86. An injected notification failure returns an error.
+
+For example, after setting the Docker Compose configuration, this assignment crashes
+EU-1 on the third hit after PostgreSQL persistence. The event confirms the
+configured failpoint, occurrence, and action.
+
+\begin{lstlisting}[language=bash, basicstyle=\ttfamily\footnotesize, caption={Arming and verifying a Docker Compose failpoint}, label={lst:compose-failpoint}]
+export FAILPOINTS_EU_1=normal.after_persistence@3
+docker compose up --build -d --wait
+docker compose \
+  logs --no-color --no-log-prefix node-eu-1 | \
+  jq 'select(.event == "failpoint_triggered")'
+\end{lstlisting}
+
+In the Go output worker, the failpoint is reached after PostgreSQL persistence
+and before the response is returned to the caller:
+
+\begin{lstlisting}[language=Go, caption={Persistence failpoint in the activation output worker}, label={lst:persistence-failpoint-go}]
+// Persist ChangeBatch at Postgres
+// ...
+o.hitFailpoint(failpoint.NormalAfterPersistence,
+    "request_id", hex.EncodeToString(
+      result.request.Request.GetRequestId(),
+    ),
+    "persistence_sequence", result.batch.Sequence,
+)
+result.event.End(result.response.Err,
+    "persistence_sequence", result.batch.Sequence,
+)
+result.request.Response <- result.response
+\end{lstlisting}
+
+
+\section{History-Checker Evidence}
+\label{app:history-checkers}
+
+An offline single-active and history checker pairs \texttt{object\_execution}
+start/end records by execution ID and matches successful benchmark responses
+to executions by request ID, object, and method. It fails on multiple owners
+for one epoch, duplicate state touches for a request, definite cross-owner
+overlap, divergent sequence or digest chains, or a response that observes state
+older than a write completed before that execution began. Cross-host overlap
+and stale-state checks allow twice the configured clock-error bound when the
+driver supplies one. Not every driver measures or supplies such a bound.
+Missing or malformed required evidence makes the result inconclusive. An
+explicit crash record for the same runtime incarnation can close an otherwise
+open execution interval.
+
+A separate linear-history checker uses one client to record every request's
+invocation and response time on its local monotonic clock, giving all requests
+a common timeline. It combines these intervals with the returned write-chain
+sequence and digests. It checks that writes form one contiguous chain and that
+each read observes a valid point in that chain. It then checks whether the
+successful operations can be ordered consistently
+with real time: non-overlapping calls must keep their observed order, while
+overlapping calls may be ordered either way. Non-OK calls remain in the trace.
+A rejection is excluded only if it has no \texttt{object\_execution} record,
+and a rejected write must also be absent from the audit. Timeouts, invalid
+responses, executed non-OK calls, or unresolved writes make the history
+inconclusive. Final hash-chain audit and single-active checks run independently.

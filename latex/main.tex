@@ -1,0 +1,367 @@
+\documentclass[12pt]{report} %twoside
+
+\usepackage{graphicx} % Required for inserting images
+\graphicspath{ {./images/} }
+
+\usepackage{tikz}
+\usetikzlibrary{
+    arrows.meta,
+    backgrounds,
+    calc,
+    decorations.pathreplacing,
+    fit,
+    positioning,
+    shapes.geometric
+}
+\input{diagrams/styles}
+
+\usepackage[utf8]{inputenc}
+% Zotero exports contain literal Unicode in titles (e.g. "\textmu Actor"). Map
+% the characters that occur to math-mode equivalents so the bibliography compiles.
+\DeclareUnicodeCharacter{03BC}{\ensuremath{\mu}}
+\DeclareUnicodeCharacter{039C}{\ensuremath{\mathrm{M}}}
+
+\usepackage[a4paper, top=2.5cm, bottom=2.5cm, left=3cm, right=2.5cm]{geometry}
+
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+% Use one bounded running head: long section and chapter marks otherwise collide.
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\chaptermark}[1]{\markboth{\thechapter\quad #1}{}}
+\renewcommand{\sectionmark}[1]{}
+
+\setlength{\marginparwidth }{2cm}
+
+\usepackage{todonotes}
+
+\usepackage[ngerman, main=english]{babel}
+
+\usepackage{csquotes}
+\usepackage[style=ieee,]{biblatex}
+\addbibresource{bibliography.bib}
+% allow long URLs in the bibliography to break across lines
+\setcounter{biburlnumpenalty}{9000}
+\setcounter{biburlucpenalty}{9000}
+\setcounter{biburllcpenalty}{9000}
+\AtBeginBibliography{\setlength{\emergencystretch}{2em}}
+
+\usepackage{setspace}
+\onehalfspacing
+
+\usepackage{amssymb}
+\usepackage{amsmath}
+
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\renewcommand{\listalgorithmname}{List of Algorithms}
+
+\usepackage{subcaption}
+\usepackage{wrapfig}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{placeins}
+
+\usepackage{cmbright}
+% Use actual bold faces at small sizes and a dedicated small-caps face.
+\DeclareFontShape{OT1}{cmbr}{bx}{n}{<->cmbrbx10}{}
+\DeclareFontShape{OT1}{cmbr}{m}{sc}{<->cmcsc10}{}
+% Latin Modern Typewriter provides both regular and bold code text.
+\renewcommand{\ttdefault}{lmtt}
+
+\usepackage{listings}
+\usepackage{xcolor}
+\lstset{
+    language=Python, % Set the language
+    basicstyle=\ttfamily\small, % Set the basic style
+    keywordstyle=\color{blue}, % Set keyword style
+    stringstyle=\color{red}, % Set string style
+    commentstyle=\color{green}, % Set comment style
+    morecomment=[l][\color{magenta}]{\#} % Set special comment style
+}
+
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\parskip}{1ex}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{2em}
+\setlength{\headheight}{15pt}
+
+\setcounter{tocdepth}{3}
+\setcounter{secnumdepth}{3}
+
+% Allow room for the appendix's longer Roman page numbers in contents lists.
+\makeatletter
+\renewcommand{\@pnumwidth}{2.5em}
+\renewcommand{\@tocrmarg}{3.5em}
+\makeatother
+
+\begin{document}
+\hypersetup{pageanchor=false}
+\pagenumbering{gobble}
+\pagestyle{empty}
+\begin{titlepage}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=5cm]{images/tu_logo.eps}
+\end{figure}
+
+\begin{center}
+    \LARGE{Technische Universität Berlin}
+    \vspace{1mm}
+    \\ \large{Faculty 4 - FG Distributed and Operating Systems}
+    \vspace{5mm}
+    \\ \LARGE{Master Thesis}
+    \\ \large{Computer Science}
+\end{center}
+
+\vspace{15mm}
+\begin{center}
+    \LARGE{Dynamic Placement of Stateful Objects across Geo-Distributed Clusters}
+    \vspace{5mm}
+    \\ \large{10.12.2026}
+\end{center}
+\vspace{6cm}
+
+\begin{minipage}[t]{0.47\textwidth}
+	{\large{Author}{\normalsize\vspace{3mm}
+	\\ \textbf{\large{Alexander Schwind}}
+    \\ Matr. Nr. 402309}}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.47\textwidth}\raggedleft
+	{\large{Examiners}{\normalsize\vspace{3mm}
+	\bfseries\\ \large{Prof. Dr. Odej Kao\vspace{2mm}\\Prof. Dr. Volker Markl}}}
+\end{minipage}
+\end{titlepage}
+
+\newpage
+
+\vspace*{6cm}
+
+\noindent\textbf{Declaration of Authorship}\par
+
+\vspace*{0.5cm}
+
+\noindent
+I hereby declare that the thesis submitted is my own, unaided work, completed without any external help. Only the sources and resources listed were used. All passages taken from the sources and aids used, either unchanged or paraphrased, have been marked as such. 
+
+Where generative AI tools were used, I have indicated the product name, manufacturer, the software version used, as well as the respective purpose (e.g. checking and improving language in the texts, systematic research) in Appendix~\ref{app:ai-usage}. I am fully responsible for the selection, adoption, and all results of the AI-generated output I use.
+
+I have taken note of the Principles for Ensuring Good Research Practice at TU Berlin dated 15 February 2023. 
+
+\begin{center}
+\url{https://www.static.tu.berlin/fileadmin/www/10002457/K3-AMBl/Amtsblatt_2023/Amtliches_Mitteilungsblatt_Nr._16_vom_30.05.2023.pdf}
+\end{center}
+
+I further declare that I have not submitted the thesis in the same or similar form to any other examination authority.
+\vspace{2cm}
+
+\noindent
+Berlin, 10.12.2026
+
+\vspace{1cm}
+
+\hspace*{7cm}%
+\dotfill\\
+\hspace*{9.5cm}%
+\textit{(Alexander Schwind)}
+
+%\cleardoublepage
+\newpage
+\vspace*{1.0cm}
+
+\begin{center}
+    \textbf{Abstract}
+\end{center}
+
+\vspace*{0.5cm}
+
+\noindent
+Stateful objects serialize all operations, including reads, through one
+activation with local mutable state. As demand shifts geographically, requests
+to a fixed placement cross the wide-area network. At 50 requests/s, median reads took 2.43~ms locally in EU, versus 111.72~ms
+from US and 175.68~ms from AP. Moving an object to the
+cluster serving its users makes their requests local again. Relocation must
+preserve single-active ownership and acknowledged writes.
+
+This thesis implements and evaluates a multi-cluster Go system that relocates
+objects while preserving these guarantees. It uses runtime leases, object
+epochs, cluster-local durable write buffers,
+and global object storage. Before transferring authority, the source fences
+new requests, drains accepted work, and seals its durable history. Pre-copy
+prepares the destination while the source serves. Reactive and proactive
+policies select moves using observed or forecast demand.
+
+For a 16~MiB EU--US relocation, pre-copy reduced
+the median client-observed completion gap from 8.49 to 3.30~s against
+drain-then-reassign with request-triggered target startup. It reduced the gap from 5.30 to 3.56~s against eager
+drain-then-reassign with immediate post-commit target recovery.
+Pre-copy took longer overall in both comparisons.
+Heavy mutation could reverse its completion-gap advantage.
+
+Across 18 synthetic scenarios, proactive interruption-aware placement with
+perfect forecasts achieved a median of scenario mean latencies of 19.51~ms,
+versus 63.99~ms for static placement. Interruption-aware pricing helped when
+it prevented short round trips or shifted cutovers into low-demand periods.
+Proactive pricing comparisons favored aware in the pre-peak lull and free in
+the short burst.
+These findings support choosing handover mechanisms and placement policies
+according to workload and interruption cost.
+
+Source code, experiment scripts, and a link to the results data are available at:\\
+\href{https://github.com/aswnd/dynamic-placement}{github.com/aswnd/dynamic-placement}.
+
+\newpage
+\begin{otherlanguage}{ngerman}
+\vspace*{1.0cm}
+
+\begin{center}
+    \textbf{Zusammenfassung}
+\end{center}
+
+\vspace*{0.5cm}
+
+\noindent
+Zustandsbehaftete Objekte führen sämtliche Operationen, einschließlich
+Lesezugriffen, nacheinander in einer einzigen aktiven Instanz aus. Diese hält
+den veränderlichen Zustand lokal vor. Verlagert sich die Nachfrage geografisch,
+müssen Anfragen bei unveränderter Objektplatzierung über das Weitverkehrsnetz
+(WAN) übertragen werden. Bei 50~Anfragen/s betrug die mediane Leselatenz für
+lokale Zugriffe in EU 2{,}43~ms, für Zugriffe aus US 111{,}72~ms und aus AP
+175{,}68~ms. Wird das Objekt in einen Cluster nahe seinen Nutzern verlagert,
+lassen sich Anfragen wieder lokal bearbeiten. Auch während der Verlagerung
+darf zu jedem Zeitpunkt höchstens eine Instanz Anfragen bearbeiten.
+Bereits bestätigte Schreibvorgänge müssen erhalten bleiben.
+
+Diese Arbeit stellt ein in Go implementiertes System vor und evaluiert,
+wie es Objekte unter diesen Garantien zwischen Clustern verlagert.
+Das System nutzt Leases für Laufzeitumgebungen, Objektepochen, dauerhafte
+clusterlokale Schreibpuffer und einen globalen Objektspeicher. Vor der Übergabe
+nimmt die Quellinstanz keine neuen Anfragen mehr an, beendet die Bearbeitung
+und Speicherung bereits angenommener Anfragen und schließt die Objektepoche
+dauerhaft ab. Das Pre-Copy-Verfahren bereitet die Zielinstanz vor, während die
+Quellinstanz noch Anfragen bearbeitet. Reaktive und proaktive
+Platzierungsstrategien entscheiden anhand der beobachteten oder
+prognostizierten Nachfrage über Verlagerungen.
+
+Bei der Verlagerung eines 16~MiB großen Objekts zwischen EU und US verkürzte
+Pre-Copy die vom Client beobachtete Zeitspanne zwischen der letzten erfolgreich
+abgeschlossenen Anfrage vor der Übergabe und der ersten erfolgreich am Ziel
+abgeschlossenen Anfrage. Ihr Median sank von 8{,}49 auf 3{,}30~s im Vergleich
+zu Drain-then-Reassign, bei dem die Zielinstanz erst mit der nächsten Anfrage
+startet. Gegenüber Eager Drain-then-Reassign, das die Wiederherstellung am Ziel
+unmittelbar nach der Neuzuweisung beginnt, sank der Median von 5{,}30 auf
+3{,}56~s. Die gesamte Verlagerung dauerte mit Pre-Copy in beiden Vergleichen
+länger. Bei hoher Änderungsrate konnte auch die Zeitspanne zwischen den
+Anfrageabschlüssen länger ausfallen als beim Vergleichsverfahren.
+
+In 18 synthetischen Szenarien erreichte die proaktive Platzierung mit
+perfekten Prognosen und Berücksichtigung von Unterbrechungskosten einen Median
+der szenarioweisen mittleren Latenzen von 19{,}51~ms. Bei statischer Platzierung
+lag dieser Wert bei 63{,}99~ms. Unterbrechungskosten in die Entscheidung
+einzubeziehen war dann vorteilhaft, wenn dadurch Verlagerungen mit baldiger
+Rückkehr vermieden oder Übergaben in Phasen geringer Nachfrage verschoben
+wurden. Im Vergleich der proaktiven Strategien schnitt die Variante mit
+Unterbrechungskosten (aware) bei einer Nachfragepause vor der Lastspitze besser
+ab, die Variante ohne diese Kosten (free) bei einer kurzen Lastspitze.
+Die Ergebnisse zeigen, dass die Wahl des Übergabeverfahrens und der
+Platzierungsstrategie von der Arbeitslast und den Unterbrechungskosten abhängt.
+
+Quellcode, Experimentskripte und ein Link zu den Ergebnisdaten sind hier verfügbar:\\
+\href{https://github.com/aswnd/dynamic-placement}{github.com/aswnd/dynamic-placement}.
+\end{otherlanguage}
+
+%\cleardoublepage
+\newpage
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+\hypersetup{pageanchor=true}
+\pagestyle{fancy}
+\chapter{Introduction}
+\input{sections/introduction}
+
+%\cleardoublepage
+\chapter{Background}
+\label{ch:background}
+\input{sections/background}
+
+%\cleardoublepage
+\chapter{Related Work}
+\label{ch:related-work}
+\input{sections/related-work}
+
+%\cleardoublepage
+\chapter{Design and Implementation}
+\label{ch:design}
+\input{sections/design-and-implementation}
+
+%\cleardoublepage
+\chapter{Method}
+\label{ch:evaluation-methodology}
+\input{sections/experiments}
+
+%\cleardoublepage
+\chapter{Results}
+\label{ch:results}
+\input{sections/results}
+
+%\cleardoublepage
+\chapter{Discussion}
+\label{ch:discussion}
+\input{sections/discussion}
+
+%\cleardoublepage
+\chapter{Conclusion}
+\label{ch:conclusion}
+\input{sections/conclusion}
+
+\newpage
+\pagenumbering{Roman}
+\printbibliography[heading=bibintoc]
+%\cleardoublepage
+\listoffigures
+\addcontentsline{toc}{chapter}{List of Figures}
+%\cleardoublepage
+\listoftables
+\addcontentsline{toc}{chapter}{List of Tables}
+%\cleardoublepage
+\appendix
+\pagenumbering{roman}
+\chapter{Usage of AI and Generative AI Tools}
+\chaptermark{Usage of AI Tools}
+\label{app:ai-usage}
+\input{sections/ai-usage-appendix}
+\chapter{Experiment Run List}
+\label{app:run-list}
+\input{sections/run-list-appendix}
+\chapter{Stage 1 Detailed Results}
+\chaptermark{Stage 1 Results}
+\label{app:stage1-detail}
+\input{sections/stage1-detail-appendix}
+\chapter{Stage 2 Detailed Results}
+\chaptermark{Stage 2 Results}
+\label{app:stage2-detail}
+\input{sections/stage2-detail-appendix}
+\chapter{Stage 3 Detailed Results}
+\label{app:stage3-detail}
+\input{sections/stage3-detail-appendix}
+\chapter{Stage 3 Scenario Timelines}
+\label{app:stage3-timelines}
+\input{sections/stage3-timelines-appendix}
+\chapter{Stage 3 Forecast-Sensitivity Outcomes}
+\label{app:stage3-forecast-outcomes}
+\input{sections/stage3-forecast-outcomes-appendix}
+
+\chapter{Implementation Reference}
+\label{app:implementation-reference}
+\input{sections/implementation-reference-appendix}
+\chapter{Instrumentation Reference}
+\label{app:instrumentation}
+\input{sections/instrumentation-appendix}
+
+\end{document}

@@ -1,0 +1,52 @@
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=1.05cm,y=0.82cm,font=\scriptsize]
+    % Arguments: row, ingress, routing, enqueue/output gate,
+    % execution through persistence, return, residual, total, sample count.
+    \newcommand{\mutationlatencybar}[9]{%
+      \pgfmathsetmacro{\xa}{#2}%
+      \pgfmathsetmacro{\xb}{\xa+#3}%
+      \pgfmathsetmacro{\xc}{\xb+#4}%
+      \pgfmathsetmacro{\xd}{\xc+#5}%
+      \pgfmathsetmacro{\xe}{\xd+#6}%
+      \pgfmathsetmacro{\xf}{\xe+#7}%
+      \filldraw[fill=diagramblue,draw=diagramline,thin] (0,#1-0.25) rectangle (\xa,#1+0.25);
+      \filldraw[fill=diagramorange,draw=diagramline,thin] (\xa,#1-0.25) rectangle (\xb,#1+0.25);
+      \filldraw[fill=diagramgray,draw=diagramline,thin] (\xb,#1-0.25) rectangle (\xc,#1+0.25);
+      \filldraw[fill=diagramgreen,draw=diagramline,thin] (\xc,#1-0.25) rectangle (\xd,#1+0.25);
+      \filldraw[fill=diagramred,draw=diagramline,thin] (\xd,#1-0.25) rectangle (\xe,#1+0.25);
+      \filldraw[fill=diagramline!35,draw=diagramline,thin] (\xe,#1-0.25) rectangle (\xf,#1+0.25);
+      \node[anchor=west] at (\xf+0.12,#1) {#8\,ms ($n=#9$)};
+    }
+
+    \node[anchor=east] at (-0.15,3) {1\,KiB read};
+    \node[anchor=east] at (-0.15,2) {1\,KiB write};
+    \node[anchor=east] at (-0.15,1) {4\,KiB read};
+    \node[anchor=east] at (-0.15,0) {4\,KiB write};
+
+    \mutationlatencybar{3}{1.893785}{0.078166}{0.203486}{0.109914}{1.750861}{0.042861}{4.079}{13,420}
+    \mutationlatencybar{2}{2.036792}{0.068244}{0.163371}{2.628005}{1.806592}{0.027342}{6.730}{13,580}
+    \mutationlatencybar{1}{2.794470}{0.068198}{0.191921}{0.119738}{2.080214}{0.007669}{5.262}{13,594}
+    \mutationlatencybar{0}{2.906456}{0.093041}{0.190516}{2.882241}{2.170677}{0.018297}{8.261}{13,406}
+
+    \draw[->,draw=diagramline] (0,-0.48) -- (9.15,-0.48) node[anchor=west] {ms};
+    \foreach \x in {0,2,4,6,8} {
+      \draw[draw=diagramline] (\x,-0.42) -- (\x,-0.54);
+      \node[anchor=north] at (\x,-0.57) {\x};
+    }
+
+  \end{tikzpicture}
+  \par\smallskip
+  {\scriptsize\begin{tabular}{lll}
+    \textcolor{diagramblue}{\rule{1em}{.7em}} Ingress &
+    \textcolor{diagramorange}{\rule{1em}{.7em}} Routing &
+    \textcolor{diagramgray}{\rule{1em}{.7em}} Enqueue/output gate\\
+    \textcolor{diagramgreen}{\rule{1em}{.7em}} Execution/persistence &
+    \textcolor{diagramred}{\rule{1em}{.7em}} Return &
+    \textcolor{diagramline!35}{\rule{1em}{.7em}} Residual
+  \end{tabular}}
+  \caption{Mean request-latency components by method for completed 1~KiB
+    (\texttt{S1-07}) and 4~KiB (\texttt{S1-05}) mutation runs. The incomplete
+    64~KiB resource-exhaustion run is not a comparable bar.}
+  \label{fig:stage1-mutation-latency}
+\end{figure}

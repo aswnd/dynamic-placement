@@ -1,0 +1,18 @@
+version: 1
+name: write-heavy-shift
+description: An abrupt regional shift with 4 KiB uniquely identified mutations stresses persistence and relocation catch-up.
+duration: 10m
+workloads:
+  - name: benchmark-8
+    object: {kind: benchmark, id: 8, placement_hint: eu}
+    methods: {read: 0.05, write: 0.95}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu:
+        - {at: 0s, rps: 40}
+        - {at: 4m, rps: 0}
+      us:
+        - {at: 0s, rps: 0}
+        - {at: 4m, rps: 40}
+      ap: [{at: 0s, rps: 0}]

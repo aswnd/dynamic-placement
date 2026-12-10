@@ -1,0 +1,22 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[node distance=18mm and 25mm]
+    \node[diagram service, circle, minimum size=15mm] (a) {A};
+    \node[diagram service, circle, minimum size=15mm, right=43mm of a] (b) {B};
+    \node[diagram service, circle, minimum size=15mm, below right=27mm and 21mm of a] (c) {C};
+
+    \draw[diagram bidirectional] (a) -- node[sequence label, above] {$d(A,B)$} (b);
+    \draw[diagram bidirectional] (a) -- node[sequence label, below left] {$d(A,C)$} (c);
+    \draw[diagram bidirectional] (b) -- node[sequence label, below right] {$d(B,C)$} (c);
+
+    \node[sequence note, fill=diagramblue, above=6mm of a] {previous placement $x_{t-1}$};
+    \node[sequence note, fill=diagramgreen, above=6mm of b] {chosen placement $x_t$};
+    \draw[diagram arrow, very thick, draw=blue!65!black] (a) to[bend left=18]
+      node[sequence label, above] {move object} (b);
+
+  \end{tikzpicture}
+  \caption{A dynamic placement decision as a metrical task system. Candidate
+  locations are states, edges carry movement costs, and each request task
+  assigns an access cost to every possible placement.}
+  \label{fig:metrical-task-system}
+\end{figure}

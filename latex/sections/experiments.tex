@@ -1,0 +1,683 @@
+\label{sec:evaluation-methodology}
+
+The evaluation proceeds from baseline service and lease-loss recovery
+(Stage~1), through explicit relocation (Stage~2), to placement policies and
+forecast sensitivity (Stage~3). Each stage defines its workload, controls,
+metrics, and correctness criteria.
+
+\section{Experiment Environments}
+
+The experiments use different environments suited to their goals: Docker Compose supports
+controlled correctness and fault tests, Hetzner provides geographically
+distributed WAN measurements, and Containernet supports recovery-timing
+experiments, eager-recovery and heavy-mutation relocation follow-ups, and
+placement-policy comparisons under changing demand. The experiments do not use a managed global
+ingress service. Load generators send requests directly to the cluster
+gateways, explicitly selecting the request-entry cluster.
+
+\subsection{Docker Compose}
+
+Docker Compose co-locates the \texttt{eu}, \texttt{us}, and \texttt{ap} clusters
+on one host for controlled correctness and safety tests. The shared host clock simplifies
+event ordering. Docker Compose supports failpoints, Toxiproxy dependency partitions,
+stale-route probes, and structured logs.
+
+\input{diagrams/experimental-topology}
+
+Each cluster runs a cluster gateway, two nodes, and PostgreSQL. A shared single-member
+etcd cluster, single-node Garage instance, and forecast service support the
+deployment. Generators run outside Docker Compose and connect through host
+ports 9090--9092 assigned to the clusters. Figure~\ref{fig:experimental-topology} shows the EU--US
+subset. AP uses the same cluster roles.
+
+\subsection{Hetzner}
+
+Hetzner provides real-WAN measurements across Falkenstein/\texttt{eu},
+Ashburn/\texttt{us}, and Singapore/\texttt{ap}. Stage~1--2 performance
+experiments use these geographically
+distributed paths. Each cluster has one system VM and one generator VM, keeping
+generator load separate from system services. Table~\ref{tab:hetzner-machines}
+lists the nominal machine specifications.
+
+\begin{table}[ht]
+  \centering
+  \caption{Hetzner performance deployment. Memory and NVMe disk sizes are
+  nominal VM specifications.}
+  \label{tab:hetzner-machines}
+  \small
+  \begin{tabularx}{\textwidth}{@{}ll>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Physical region & Cluster & System VM & Load-generator VM\\
+    \midrule
+    Falkenstein & \texttt{eu} & CPX42: 8 vCPU, 16~GB RAM, 320~GB NVMe
+      & CPX22: 2 vCPU, 4~GB RAM, 80~GB NVMe\\
+    Ashburn & \texttt{us} & CPX42: 8 vCPU, 16~GB RAM, 320~GB NVMe
+      & CPX22: 2 vCPU, 4~GB RAM, 80~GB NVMe\\
+    Singapore & \texttt{ap} & CPX42: 8 vCPU, 16~GB RAM, 320~GB NVMe
+      & CPX22: 2 vCPU, 4~GB RAM, 80~GB NVMe\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+A three-manager Docker Swarm pins one gateway, node, PostgreSQL instance, etcd
+member, and Garage replica to each cluster. Falkenstein also hosts the
+forecasting service, for 16 services in total. Traefik listens on host-mode
+port 9090 to prevent cross-cluster routing-mesh entry. Internal traffic uses
+the public-interface overlay, and firewalls restrict Swarm ports to the three
+system VMs. Host-mounted state prevents rescheduling onto empty volumes. Etcd
+has one member per cluster, 500~ms heartbeats, and a 5~s election timeout.
+Garage uses three zones with replication factor three. Nodes use cluster-local
+PostgreSQL and Garage endpoints, while Swarm DNS keeps remote nodes and
+databases reachable. Generators target the cluster gateways. The deployment uses
+six Ubuntu 26.04 VMs, and Chrony synchronizes their clocks for coordinated
+runs.
+
+Mean intra-cluster RTT was below 0.5~ms and inter-cluster RTT ranged from
+106.4 to 223.2~ms across 60 ICMP samples per directed path, with no loss.
+Overlay TCP throughput varied by direction and stream count. The complete
+RTT and throughput matrices and sampling procedure appear in
+Appendix~\ref{app:wan-characterization}.
+
+\subsection{Containernet}
+Containernet provides controlled inter-cluster delays and parallel execution of
+the policy experiments. Ten Linux VMs host independent three-cluster emulations for the policy
+comparison. This arrangement
+reduces the cost and elapsed time of executing the full experiment matrix.
+Figure~\ref{fig:containernet-topology} shows the routed topology within one
+emulation.
+
+\input{diagrams/containernet-topology}
+
+Each emulation has a routed /24 LAN for each cluster and one node, cluster gateway, PostgreSQL,
+etcd, Garage, and generator container per cluster, plus an EU forecast service,
+for 19 containers total. Services within a cluster share a logical system VM, while
+generators have separate LAN links. The emulated WAN carries forwarded
+requests, etcd and Garage coordination, remote database access, and state
+transfer. Symmetric star-link delays approximate mean Hetzner RTTs: 106~ms for
+EU--US, 173~ms for EU--AP, and 221~ms for US--AP. Only generator access links
+receive additional local delay of 0.1~ms per endpoint. Links between co-located nodes and databases remain unshaped.
+
+The ten policy-comparison VMs are divided into two five-VM shards. Runs
+execute serially on each VM, while VMs run in parallel. All seven variants of
+a scenario and seed share a VM and trace.
+Each run receives a fresh run ID and object-ID offset. The topology
+and durable stores are reused, and nodes and forecast services restart between
+runs. The emulation does not model directed RTT asymmetry, WAN bandwidth
+shaping, equivalent cloud disks, or separate generator hosts.
+
+\section{Measurement Harness}
+
+The measurement harness combines a run driver, request sources, intervention
+tools, and client and node instrumentation.
+
+\subsection{Workloads, Controls, and Interventions}
+
+Scenario files define object identities, initial placement, state and mutation
+sizes, method weights, and per-cluster step or linear rate schedules
+(Appendix~\ref{app:scenario-definition}). Locust generators in each cluster share a
+UTC start and issue open-loop gRPC calls directly to cluster gateways. The default limit is
+1,000 concurrent RPCs with a 30~s deadline. Excess arrivals are recorded as
+drops, and outstanding calls drain after traffic ends. Client records retain
+scheduled arrivals, dispatch and completion times, outcomes, and benchmark
+history evidence.
+
+Stage~1 performance runs reuse stores with fresh object IDs. Stage~2 performance
+runs reset durable state and redeploy. Initial state must reach Garage before
+traffic. Cross-host timing checks use bounds derived from pre-run
+\texttt{chronyc tracking} snapshots. For each host, the bound is
+$|\text{System time}|+\text{Root dispersion}+\text{Root delay}/2$.
+Appendix~\ref{app:harness-operation} describes preparation and artifact collection.
+
+Recovery tests pause owners. Correctness tests use direct read/write probes,
+node crashes, dependency partitions, and named failpoints. Each injected
+failpoint must produce exactly one matching trigger. Planned Stage~2 moves
+use an explicit source RPC under static placement. Online policies initiate
+their own moves. An offline planner
+minimizes cost under a sampled-demand, fixed-duration model and supplies a
+schedule replayed through the same RPC. Intervention times and
+workloads are specified below. Relocation invocation and failpoint mechanics appear in
+Appendix~\ref{app:instrumentation}.
+
+\subsection{Benchmark Object}
+
+The benchmark object is the stateful object hosted by the runtime during the
+experiments. It implements the application interface described in
+Section~\ref{subsec:application-object-interface}. Its activation serializes all reads and writes over its local
+mutable state. It stores deterministic initial bytes and a sequence of mutations
+linked by SHA-256 digests. Initial-state size controls resident state. Each
+write adds mutation bytes and a durable operation ID. Repeating an ID with the
+same payload leaves the chain unchanged. Reads expose its count and digest.
+The \texttt{contains} method checks operation IDs, and \texttt{audit} reconstructs the
+initial-state digest and mutation chain. Appendix~\ref{sec:benchmark-interface}
+defines the methods and payloads.
+
+\subsection{Correctness Checks}
+
+After the run's traffic or probes finish, the driver collects logs and calls
+the object to verify correctness. \texttt{contains} checks the recorded write
+IDs, and \texttt{audit} reconstructs the initial-state digest and ordered
+mutation chain. The final state fails validation if an acknowledged write is
+absent or the audited count and digests disagree with the writes found.
+Because an unsuccessful write may have taken effect before its response was
+lost, present and absent unsuccessful writes are reported separately.
+
+The single-active checker rejects multiple owners per epoch, duplicate state
+touches, definite cross-owner execution overlap, divergent chains, and stale
+reads. Cross-host checks allow twice the supplied clock-error bound.
+A separate one-client checker uses monotonic invocation/response intervals
+to establish a contiguous write chain and reads consistent with real-time
+order.
+
+\section{Stage 1: Baseline System}
+\label{subsec:evaluation-baseline}
+
+Stage~1 addresses RQ1 by testing exclusive serving and preservation of object
+history during normal operation and lease-loss recovery. For RQ2, it compares
+local and WAN-forwarded performance across workloads and object counts, then
+compares replacement readiness and client completion across owner-pause
+durations.
+
+Normal-service performance measurements use Hetzner, recovery timing uses
+Containernet, and correctness probes use local Docker Compose. Unless a scenario specifies otherwise, the workload uses one
+object initially placed in EU, 16~MiB of initial state, 4~KiB mutations, a
+balanced read/write mix, and 50 EU requests/s. Hetzner runs reuse persistent stores, while local
+correctness runs recreate Docker Compose volumes. Steady performance runs last 600~s. The first 60~s are warm-up, and the
+60--600~s interval is used for summary metrics. Appendix~\ref{app:run-list} lists all Stage~1 run identifiers.
+
+\subsection{Serving-Performance Experiments}
+\label{subsubsec:evaluation-baseline-correctness-performance}
+
+Each normal-performance scenario is one experimental run. Metrics summarize
+the requests within that run. The serving scenarios are grouped by the
+comparison they make:
+
+\begin{itemize}
+  \item \textbf{Mixed reference:} Send 25 EU and 25 US
+    requests/s to one EU object to check normal execution under mixed ingress.
+  \item \textbf{Capacity and load:} The capacity runs compare local and US-to-EU forwarded
+    traffic at 10, 25, 50, 75, 100, 150, 200, 300, 450, and 600 requests/s.
+    Each plateau lasts 90~s, with the final 60~s analyzed. A plateau qualifies
+    as sustainable when it has no generator drops, p95 scheduling delay below
+    10~ms, achieved rate at least 99\% of offered rate, and fewer than 1\% of
+    offered requests above 250~ms. An EU-only high-load follow-up planned
+    plateaus from 1,000 to 8,000 requests/s to locate the overload boundary.
+  \item \textbf{Write pressure and mutation size:} Write-pressure runs vary the write
+    fraction across 5\%, 50\%, and 95\% at 50 EU requests/s. Achieved writes
+    and mutation bytes per second characterize delivered load. Mutation-size
+    runs compare 1, 4, and 64~KiB mutations. Resource samples track memory
+    use and persistence load throughout each run.
+  \item \textbf{Traffic origin:} Compare EU,
+    US, and AP origins at 50 requests/s, then distribute a total of 50
+    requests/s equally across all three origins. The object remains in EU.
+  \item \textbf{Deployment scale:} Compare
+    one EU object at 10 requests/s, ten EU objects at 100 aggregate requests/s,
+    one object per cluster at 30 aggregate requests/s, and ten objects per
+    cluster at 300 aggregate requests/s. These cases use 10 local requests/s
+    per object.
+\end{itemize}
+
+Comparisons use offered and achieved throughput, successful-request latency,
+scheduling delay, drops, and outcomes by origin and method. Request-path
+instrumentation and resource samples distinguish routing, execution, and
+persistence costs. Selected breakdowns appear in Appendix~\ref{app:stage1-detail}.
+
+\subsection{Recovery-Performance Experiments}
+\label{subsubsec:evaluation-failure-recovery}
+
+The recovery comparison uses nine independent Containernet trials with a
+1~MiB benchmark object initially owned in EU. Static placement is enabled.
+US reads drive lazy reassignment after owner lease expiry. Each fresh topology
+runs 110~s of Locust traffic at 10 reads/s. The EU owner is paused about 20~s
+after the coordinated start, after successful source execution is confirmed.
+The requested pause is 30, 45, or 60~s, with three trials at each duration.
+
+The endpoints are pause-command start, replacement readiness, first successful
+replacement response on each client path, and unpause-command start. These
+separate serving availability from client completion delay.
+
+\subsection{Fault-Injection Experiments}
+
+Each Docker Compose case runs three times with a fresh deployment, event-driven
+probes, and final audit and invariant checks. Execution-boundary crashes occur
+on the fourth invocation, before persistence or after persistence but before
+response. Sixty-second partitions isolate etcd, PostgreSQL, or Garage to
+check lease fencing, persistence failure, upload catch-up, and placement
+continuity while the owner's lease holds. Recovery crashes exercise source
+sealing, tail upload, source completion, and target activation.
+Table~\ref{tab:s1-fault-matrix} lists the boundaries and required outcomes.
+
+One-client read/write histories test both normal service through two EU nodes
+and failover from EU-1 to EU-2. Sequential barriers surround concurrent mixed
+calls. Failover includes lease expiry and lazy recovery. Passing requires a
+contiguous, real-time-consistent history and successful service on both owners
+in the failover case.
+
+\section{Stage 2: Relocation Mechanisms}
+\label{subsec:evaluation-relocation}
+
+Stage~2 adds handover-safety evidence for RQ1 through fault and stale-route
+probes. For RQ3, it compares drain-then-reassign and pre-copy during explicit
+EU-to-US or EU-to-AP moves under a static policy, measuring relocation duration
+and client-observed completion gap. High-mutation runs also test whether
+pre-copy catches up within its preparation deadline.
+
+The mechanisms share the ownership and durability protocol in
+Chapter~\ref{ch:design}. Ordinary drain-then-reassign uses lazy target startup.
+A separate eager variant notifies the target after commit.
+
+Warm standby is outside the evaluation scope because maintaining an ongoing
+passive replica would require additional state-replication and recovery
+mechanisms beyond the evaluated durability design. Pre-copy instead prepares
+a temporary passive copy for a particular relocation.
+
+The main performance sweeps use geographically distributed Hetzner clusters.
+Separate Containernet follow-ups compare eager recovery and heavy-mutation
+behavior. Safety probes use local Docker Compose deployments reset before each execution. The default is a 16~MiB EU-placed object, 4~KiB mutations, 50 US requests/s, and 20\% writes, with explicit EU-to-US relocation unless a scenario varies a factor. Appendix~\ref{app:run-list} lists all Stage~2 run identifiers.
+
+\subsection{Relocation-Performance Experiments}
+
+The performance runs measure relocation duration, target readiness, cutover,
+completion gap, and work before and after commit. Eleven
+configurations vary state size, offered load, write fraction, mutation size, and
+WAN path. Each is executed five times with both mechanisms, giving 110
+executions. A separate ten-pair Containernet campaign compares eager
+drain-then-reassign with pre-copy at the same reference workload.
+
+The high-mutation experiments examine catch-up as mutation load increases.
+They report achieved load alongside offered load to distinguish failure to
+catch up from generator or source saturation.
+
+Table~\ref{tab:relocation-experiment-matrix} specifies the eleven paired
+configurations. Each changes one factor from the reference. The load sweep
+keeps nominal writes at 10/s. Achieved writes and mutation bytes/s characterize
+delivered load. High-mutation pre-copy runs use 95\% writes at 50 requests/s,
+with a 60-second catch-up deadline, and record buffer exhaustion and saturation.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Stage~2 paired Hetzner sweeps, five runs per mechanism and setting.
+    The shared reference is 16~MiB state, 4~KiB mutations, 50 requests/s,
+    20\% writes, and EU--US relocation. Repeated reference settings count once.}
+  \label{tab:relocation-experiment-matrix}
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    Factor & Settings\\
+    \midrule
+    Initial state & 1, 16, 64~MiB\\
+    Request rate / write fraction & 25/s / 40\%, 50/s / 20\%, 100/s / 10\%\\
+    Write fraction & 5, 20, 50, 95\%\\
+    Mutation size & 1, 4, 64~KiB\\
+    Destination & US, AP\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+The heavy-mutation Containernet follow-up asks whether successful catch-up is
+sufficient for pre-copy to reduce the completion gap under heavy
+mutation. Both mechanisms move a 16~MiB EU object to US ten seconds into US
+traffic with 95\% writes. At each mutation size of 64, 128, and 256~KiB, an
+exploratory pair consists of one drain-then-reassign run and one pre-copy run
+at 50 requests/s. After requests at 256~KiB hit the generator's in-flight
+limit or exceeded the RPC deadline, three
+fresh-storage pairs per rate compare 25, 30, and 35 requests/s with the same
+seed within each pair and alternating mechanism order. Completion gap and node
+downtime are related to catch-up and final upload, with unsuccessful requests
+retained in the comparison.
+
+To trigger an explicit relocation, the experiment driver invokes a helper that
+sends an \texttt{InternalRelocate} RPC to the source node, identifying the
+object and destination cluster. \emph{Relocation invocation duration} measures
+the time from the driver starting this helper until it returns, including
+transport and helper overhead and the wait for the RPC response. A successful
+return does not establish that the target is ready to serve requests. Target
+readiness and client-observed interruption are measured separately.
+
+Table~\ref{tab:relocation-timing-definitions} defines the intervals, including
+the client-observed completion gap (hereafter \emph{completion gap}) and
+\emph{invocation-to-readiness time}. Each median summarizes its own measured
+interval. In tables, \emph{invocation} refers to the relocation invocation.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Relocation timing intervals. Start and end events define each
+    measure. Some stages overlap or nest.}
+  \label{tab:relocation-timing-definitions}
+  \begin{tabularx}{\textwidth}{@{}p{0.23\textwidth}XX@{}}
+    \toprule
+    Measure & Start & End\\
+    \midrule
+    Relocation invocation duration & Driver starts helper & Helper returns\\
+    Invocation-to-readiness time & Driver starts helper & Target emits \texttt{activation\_ready}\\
+    Source preparation & Source relocation starts & Mark-draining begins\\
+    Target baseline preparation & Passive target starts baseline preparation & Baseline and local epoch preparation finish\\
+    Cutover & Mark-draining begins & Placement commits\\
+    Node downtime & Mark-draining begins & Source observes lease-bound target readiness\\
+    Client-observed completion gap & Last successful completion before placement commit & First successful target-served completion\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Node downtime uses the source's monotonic clock. Target baseline preparation
+uses the target's \texttt{prepare\_baseline} stage.
+
+Request outcomes are analyzed in three windows: 10~s before relocation invocation,
+invocation start through first target success, and 10~s afterward. Each request is assigned
+to a window by its scheduled time. Its final outcome and latency are included in that
+window's metrics even if it completes after the window ends. Metrics
+include successful-request quantiles, offered-request counts above 250~ms and
+1~s, scheduling delay, and drops. Scheduling delay measures
+scheduled-to-actual dispatch time.
+
+For the reference workload, request and node records linked by request ID decompose mean
+latency into ingress, routing, queueing, execution/persistence, return, and a
+signed residual. Successful-request tails use all successful calls in each window.
+
+\subsection{Fault-Injection Experiments}
+\label{subsec:evaluation-handover-failures}
+
+Docker Compose tests cover source crashes after reservation, mark-draining, drain,
+seal, and commit for both mechanisms. They also cover passive-target crashes,
+eager-notification failures, and stale-placement reads/writes before and after
+source restart.
+Pre-copy suffix tests withhold one or two final frames, including a case with
+an advanced passive prefix, and require recovery of exactly the missing Garage
+suffix. Table~\ref{tab:s2-failure-matrix} records the cases and outcomes.
+Passing requires the matching trigger, replacement service, final audit, and
+single-active evidence. Valid terminal outcomes are completion, safe abort,
+or failover recovery according to the fault.
+
+Fault-free EU--US moves additionally use a one-client monotonic read/write
+history for each mechanism. Sequential barriers and concurrent four-call
+bursts span source service, handover, and target service. Passing requires a
+completed move, successful service on both owners, and a real-time-consistent
+history (Table~\ref{tab:s2-relocation-history}).
+
+\section{Stage 3: Dynamic Placement Policies}
+\label{subsec:evaluation-placement-policies}
+
+Stage~3 addresses RQ4 by comparing placement decisions and request outcomes
+under changing demand across clusters, with pre-copy fixed as the handover mechanism.
+For RQ5, it varies only forecast quality for the two proactive variants to
+measure how amplitude and phase errors affect destinations, move timing, and
+request latency.
+
+The policy comparisons use Containernet and deterministic scenario traces,
+with the same request trace used across all policies for each scenario and
+seed. Each scenario supplies its own initial placement hint. The comparison
+includes static, best-fixed, reactive free/aware, perfect-forecast proactive
+free/aware, and an offline planner.
+
+\subsection{Policy-Comparison Experiments}
+\label{subsubsec:evaluation-policy-comparison}
+
+The comparison uses the reactive and proactive policies defined in
+Chapter~\ref{ch:design}, with free and aware relocation pricing. Both use a
+10~s evaluation tick and a 120~s horizon. Reactive demand weights have a 30~s
+half-life. Proactive forecasts contain 12 samples spaced 10~s apart.
+
+Each of seven policies runs on each of 18 scenarios with five different seeds,
+giving 630 executions.
+Each seed produces a reproducible sequence of method choices, such as reads
+and writes, at the arrival times defined by the scenario.
+Within each scenario and seed, all variants
+share the offered trace and VM.
+Each run uses fresh object identities. Initial placement and pre-traffic
+execution follow Section~\ref{subsec:oracle-comparison}. Proactive receives
+the exact future scenario with zero amplitude and phase error, and policy
+parameters remain fixed.
+
+Mean latency per offered request is computed separately for every execution,
+charging unsuccessful offers the 30-second timeout cost. Reported scenario
+means give equal weight to the five executions. We report 95\% Student-$t$
+confidence intervals across these executions. To compare two policies in a scenario,
+we pair their runs by seed and subtract the second policy's mean latency per
+offered request from the first policy's mean for each pair. We then compute a
+pointwise 95\% confidence interval for the mean of these five paired
+differences. An interval containing only latency reductions supports lower
+mean latency for the first policy. An interval containing only latency
+increases supports lower mean latency for the second policy. When the
+interval spans both reductions and increases, the comparison leaves the
+direction of the latency difference unresolved. Each interval describes
+one comparison at one tested setting.
+
+\paragraph{Relocation duration estimates.}
+\label{subsec:relocation-duration-estimation}
+
+For every proposed move $m$, the policy uses fixed estimates of total duration
+and interruption:
+\begin{equation*}
+  \hat R(m)\approx7.21\,\mathrm{s},\qquad
+  \hat D(m)\approx2.91\,\mathrm{s}.
+\end{equation*}
+The estimates are frozen from 54 Hetzner pre-copy calibration executions and
+applied unchanged in Containernet. Every move uses the same estimates,
+independent of object size, mutation rate, or observed duration. Estimated
+preparation lasts $\hat R(m)-\hat D(m)$. Movement pricing uses $\hat D(m)$,
+and proactive start scheduling uses $\hat R(m)$.
+
+\subsubsection{Offline Baselines}
+\label{subsec:oracle-comparison}
+
+Static retains the scenario hint, while best-fixed selects its initial cluster
+with hindsight. Reactive, proactive, and offline-planner runs configure objects
+at the scenario hint and may relocate during setup, before measured traffic.
+The offline planner selects its traffic-start cluster jointly with the
+subsequent placement trajectory. If this differs from the hint, it performs a
+real pre-copy relocation after configuration, which must finish before traffic
+begins. Setup relocations are included in the reported move counts.
+
+The \emph{best-fixed} baseline minimizes total RTT cost over exact scheduled
+origin counts $N_o$, using measured RTTs $\ell_{o,c}$ in seconds:
+\begin{equation}
+  C_{\mathrm{fixed}}(c)=\sum_o N_o\ell_{o,c},
+  \qquad c^*=\operatorname*{arg\,min}_{c} C_{\mathrm{fixed}}(c).
+\end{equation}
+It retains the placement hint on a tie and starts at the selected cluster
+under static placement.
+
+The \emph{offline planner}
+also knows the full scheduled trace. It chooses the traffic-start placement
+and sequence of pre-copy moves that minimize cumulative request-seconds in
+the sampled-demand, fixed-duration cost model on a 20~ms move-start grid.
+Like the proactive policy, it finds a cheapest path through placement states, as
+described in Section~\ref{subsubsec:proactive-policy}. Unlike that policy, it
+searches the full trace. A move edge from
+$(t_i,s)$ to $(t_j,d)$ represents a relocation starting at $t_i$ and
+completing at the estimated time $t_i+\hat R$. Rounding this completion
+time up to the nearest grid point gives $t_j$, so the next placement
+decision occurs once the modeled move has completed.
+A stay edge advances by one grid step.
+Let $\lambda_o(t)$ denote the offered rate from origin $o$, held constant
+within each 10~s demand sample. The modeled cost of serving at cluster $c$
+from time $a$ to $b$ is
+\begin{equation}
+  A_c(a,b)=\int_a^b\sum_o\lambda_o(t)\ell_{o,c}\,\mathrm{d}t.
+\end{equation}
+For a move from $s$ to $d$ starting at $t$, let $p=t+\hat R-\hat D$ be the
+start of cutover, $q=t+\hat R$ its completion, and $u$ the next decision-grid
+time at or after $q$. Its modeled transition cost is
+\begin{equation}
+  W_{s,d}(t)=A_s(t,p)+A_d(p,u)
+    +\sum_o\int_p^q\lambda_o(v)
+      \min\!\left(q-v,30-\ell_{o,d}\right)\,\mathrm{d}v.
+\end{equation}
+The first two terms assign source RTT to requests arriving before cutover
+and destination RTT to requests arriving from cutover start onward.
+A request arriving at time $v$ during cutover additionally waits $q-v$.
+The integral caps this additional waiting at $30-\ell_{o,d}$, so its total
+modeled latency is at most the 30~s RPC deadline.
+A stay edge costs $A_s(t,t+\delta)$, where $\delta$ is the
+grid spacing. The offline planner solves this path problem from each candidate
+traffic-start cluster and selects the minimum-cost solution, retaining the
+original hint on a tie. Setup has no measured offered requests, so a relocation
+completed before traffic contributes no request-waiting cost. The optimization
+uses the same fixed Stage~2 duration estimates as the reactive and proactive
+policies. The fine move-start grid allows starts
+between 10~s demand-sample boundaries.
+In this model, RTTs represent ordinary service, and each request waiting
+through a cutover receives an independent waiting charge.
+Section~\ref{subsubsec:oracle-validation} compares these predictions with
+observed cutovers and request latency.
+
+\subsubsection{Scenarios}
+
+Synthetic demand traces probe controlled placement decisions. Most steady
+single-object phases offer 50--60 requests/s:
+
+\begin{itemize}
+  \item \textbf{Controls:} steady local (01), steady remote (02), and
+    near-balanced demand (18) test unnecessary moves and correction of poor
+    initial placement.
+  \item \textbf{Mobility:} abrupt EU--US shift (03), gradual EU--US shift
+    (04), abrupt three-cluster journey (05), and gradual AP--EU--US journey
+    (17) test movement across one or two demand crossovers.
+  \item \textbf{Transients:} oscillating demand (06), remote flash crowd
+    (07), short remote burst (12), repeated short bursts (14), and longer
+    remote burst (19) test churn and temporary demand. The short and longer
+    bursts differ only in US burst length (20 versus 30~s) over 20 EU
+    requests/s. The flash crowd also changes background traffic.
+  \item \textbf{Move timing:} a lull before a remote peak (15) and a peak
+    before a remote trough (16) compare free and aware cutover timing.
+  \item \textbf{Boundaries:} write-heavy shift (08), independent objects
+    (09), low-rate remote shift (11), and low-rate AP shift (13) probe workload
+    and geographical effects.
+\end{itemize}
+
+Figure~\ref{fig:stage3-scenario-traces} shows the per-cluster offered-rate traces
+for all 18 comparison scenarios.
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{figures/stage3/scenario-traces.pdf}
+  \caption{Configured demand by cluster in the Stage~3 comparison scenarios.
+    Each panel shows offered requests per second over scenario time. Panel IDs
+    match the recorded scenarios. The capacity diagnostic (10) is not included.
+    Scenario~09 sums demand across its three independent objects. Vertical
+    scales differ between panels.}
+  \label{fig:stage3-scenario-traces}
+\end{figure}
+
+Alongside mean latency per offer, analysis reports success rates, latency
+quantiles, no-success intervals, and requests exposed to relocation. Per-object
+timelines align demand, decisions, moves, readiness, and local service, relating
+latency changes to destinations, move counts, and timing.
+
+\subsubsection{Cumulative Latency and Payback}\label{subsec:payback-method}
+
+Payback assesses whether a move is worthwhile in terms of total request
+latency relative to a reference policy. A move can initially increase latency
+as requests wait through cutover. Serving subsequent requests closer to their
+origins can then save latency. Payback occurs when these accumulated savings
+fully recover the initial extra latency.
+
+Paired policy runs use the same offered trace. In one-second scheduled-arrival
+bins, cumulative latency debt sums policy-minus-reference request latency,
+including eventual outcomes and the 30~s penalty for unsuccessful offers.
+Positive debt means the policy has accumulated more request latency than the
+reference. Negative debt means it has achieved a net latency saving. For an
+initially costly path, first payback is the first nonpositive bin after peak
+debt, when the policy has caught up with the reference. Sustained payback is
+the first such bin after which debt remains nonpositive through the rest of
+the observed trace, showing that the recovered cost remains covered even as
+demand changes or further moves occur. The plotted comparisons have equal
+offers per cluster and all offers succeed.
+
+\subsection{Synthetic Forecast Generation}
+\label{subsec:synthetic-forecast-generation}
+
+The forecast service and load generators share a UTC start. The service
+creates synthetic forecasts from the ground-truth scenario trace using two
+random walks with increasing variance over time, allowing controlled errors
+in demand magnitude and timing. Every 10~s it provides the node with $H=12$ samples separated by
+$\delta=10\,\mathrm{s}$. The perfect reference has $q_a=b=0$. For each object,
+cluster, and query, amplitude error follows an independent walk. Phase error
+uses one walk shared across clusters for an object and query:
+\begin{align}
+  a_0&=0, & a_k&=a_{k-1}+\frac{q_a\xi_k}{\sqrt{H-1}},
+    & \xi_k&\sim\mathcal{N}(0,1),\\
+  p_0&=0, & p_k&=p_{k-1}+b\delta u_k,
+    & u_k&\sim\mathcal{U}[-1,1], \quad 0\leq b<1.
+\end{align}
+For offered rate $\lambda_{o,r}(t)$ from cluster $r$ to object $o$, sample
+$k\in\{0,\ldots,H-1\}$ in a forecast queried at time $t$ predicts demand
+$k\delta$ seconds ahead, at time $t+k\delta$. Its predicted rate is
+\begin{equation}
+  \hat\lambda_{o,r,k}(t)
+    =\max\!\left(0,[1+a_k]\lambda_{o,r}(t+k\delta+p_k)\right).
+\end{equation}
+Demand outside the scenario is zero.
+Figure~\ref{fig:forecast-polynomial-noise} illustrates five paths and mean
+$\pm2$ empirical standard deviations over 1,000 seeds for a polynomial
+ground truth.
+
+\begin{figure}[p]
+    \centering
+    \begin{subfigure}{0.76\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{forecast-polynomial-low-noise.pdf}
+      \caption{Low noise: $q_a=b=0.1$.}
+      \label{fig:forecast-polynomial-low-noise}
+    \end{subfigure}
+    \par\medskip
+    \begin{subfigure}{0.76\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{forecast-polynomial-medium-noise.pdf}
+      \caption{Medium noise: $q_a=b=0.4$.}
+      \label{fig:forecast-polynomial-medium-noise}
+    \end{subfigure}
+    \par\medskip
+    \begin{subfigure}{0.76\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{forecast-polynomial-high-noise.pdf}
+      \caption{High noise: $q_a=b=0.8$.}
+      \label{fig:forecast-polynomial-high-noise}
+    \end{subfigure}
+    \caption{Synthetic forecasts at three noise levels for the same smooth
+    fifth-degree ground truth. Each panel shows five forecast paths and the
+    mean $\pm2$ empirical standard deviations over 1,000 seeds.}
+    \label{fig:forecast-polynomial-noise}
+\end{figure}
+
+\clearpage
+
+\subsection{Forecast-Sensitivity Experiments}
+\label{subsec:evaluation-forecast-sensitivity}
+\label{subsubsec:evaluation-forecast-error}
+
+The sensitivity campaign changes forecast quality for proactive free and
+aware in five scenarios: abrupt shift (03), gradual shift (04), short burst
+(12), pre-peak lull (15), and three-cluster journey (17). Request traces,
+policy parameters, pre-copy, and placement hints match the policy campaign,
+whose static, reactive, and perfect-forecast runs supply paired references.
+Table~\ref{tab:forecast-error-settings} lists the eight error settings.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Forecast-error settings for each forecast-sensitivity scenario and proactive
+    variant. The separate perfect-forecast reference uses $(q_a,b)=(0,0)$.}
+  \label{tab:forecast-error-settings}
+  \begin{tabular}{lcc}
+    \toprule
+    Error type & Amplitude $q_a$ & Phase $b$\\
+    \midrule
+    Amplitude only & 0.2 & 0\\
+    Amplitude only & 0.4 & 0\\
+    Amplitude only & 0.8 & 0\\
+    Phase only & 0 & 0.2\\
+    Phase only & 0 & 0.4\\
+    Phase only & 0 & 0.8\\
+    Combined & 0.2 & 0.2\\
+    Combined & 0.4 & 0.4\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Each setting runs with five seeds for each of five scenarios and two proactive
+variants, giving 400 executions.
+
+We report scenario means and 95\% confidence intervals across five executions,
+using the same method as the policy comparison. Forecast comparisons pair each
+execution with its same-seed perfect-forecast reference. Unsuccessful offers
+are charged 30 seconds.
+
+The analysis applies the same user-experience, policy-behavior, and correctness measurements as the policy comparison. It reports per-cluster rate MAE and RMSE and phase-offset magnitude by forecast lead time, and reconstructs each decision's forecast from scenario, query index, error condition, and seed. Completed destination sequences are compared with the same-seed perfect proactive reference. Mean latency per offered request is the primary comparison measure. Fractions of offers above 250 ms and one second are retained in the analysis artifacts. A reported crossing requires the paired pointwise 95\% confidence interval to support higher mean latency with noisy forecasting than with the reference at a tested setting.

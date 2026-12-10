@@ -1,0 +1,25 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[sequence passive] (client) at (0,0) {Client};
+    \node[sequence service] (router) at (3.1,0) {Stale router};
+    \node[sequence service] (source) at (6.3,0) {Old source};
+    \node[sequence control] (etcd) at (9.4,0) {etcd};
+    \node[sequence service] (target) at (12.5,0) {New target};
+    \foreach \p in {client,router,source,etcd,target}
+      \draw[sequence lifeline] (\p.south) -- ++(0,-8.3);
+    \draw[sequence message] (0,-2.05) -- node[sequence label] {\texttt{Invoke}} (3.1,-2.05);
+    \draw[sequence message] (3.1,-2.85) -- node[sequence label] {stale \texttt{InternalInvoke}\\placement $(S,E,L_S)$} (6.3,-2.85);
+    \node[sequence note] at (6.3,-3.75) {draining, epoch-fenced,\\or lease-invalid};
+    \draw[sequence reject] (6.3,-4.55) -- node[sequence label] {\texttt{ABORTED} before execution} (3.1,-4.55);
+    \draw[sequence message] (3.1,-5.3) -- node[sequence label] {invalidate cache, then lookup} (9.4,-5.3);
+    \draw[sequence return] (9.4,-6.0) -- node[sequence label] {placement $(T,E+1,L_T)$} (3.1,-6.0);
+    \draw[sequence message] (3.1,-6.75) -- node[sequence label] {fresh placement evidence} (12.5,-6.75);
+    \node[sequence note] at (12.5,-7.55) {validate lease and epoch, then\\admit exactly once};
+    \draw[sequence return] (12.5,-8.3) -- node[sequence label] {response} (0,-8.3);
+  \end{tikzpicture}
+  \caption{Repair of a stale routing decision after relocation. The old runtime
+  rejects the request before object execution. Only that explicit rejection
+  permits the router to retry against the authoritative successor.}
+  \label{fig:stale-router-sequence}
+\end{figure}

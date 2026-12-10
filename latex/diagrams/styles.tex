@@ -1,0 +1,70 @@
+% Shared, print-friendly styles for thesis diagrams.
+\definecolor{diagramblue}{HTML}{DCEAF7}
+\definecolor{diagramgreen}{HTML}{E1F0E4}
+\definecolor{diagramorange}{HTML}{F8E8CE}
+\definecolor{diagramgray}{HTML}{ECEFF1}
+\definecolor{diagramred}{HTML}{F6DDDC}
+\definecolor{diagramline}{HTML}{34495E}
+
+\tikzset{
+  diagram box/.style={
+    draw=diagramline,
+    rounded corners=1.5pt,
+    thick,
+    fill=white,
+    align=center,
+    inner sep=4pt,
+    font=\small
+  },
+  diagram service/.style={diagram box, fill=diagramblue},
+  diagram store/.style={diagram box, fill=diagramgreen},
+  diagram control/.style={diagram box, fill=diagramorange},
+  diagram passive/.style={diagram box, fill=diagramgray},
+  diagram danger/.style={diagram box, fill=diagramred},
+  diagram component/.style={minimum height=11mm},
+  diagram annotation/.style={
+    font=\scriptsize, align=center, text=diagramline,
+    fill=white, inner sep=2pt
+  },
+  diagram title/.style={font=\small\bfseries, text=diagramline, anchor=west},
+  diagram guard/.style={draw=diagramline, thick, densely dotted},
+  diagram region/.style={
+    draw=diagramline,
+    rounded corners=3pt,
+    thick,
+    dashed,
+    inner sep=7pt
+  },
+  diagram arrow/.style={-{Latex[length=2.2mm]}, thick, draw=diagramline},
+  diagram bidirectional/.style={{Latex[length=2mm]}-{Latex[length=2mm]}, thick, draw=diagramline},
+  diagram async/.style={-{Latex[length=2.2mm]}, thick, dashed, draw=diagramline},
+  sequence participant/.style={
+    diagram box,
+    minimum width=21mm,
+    minimum height=8mm,
+    font=\footnotesize
+  },
+  sequence service/.style={sequence participant, fill=diagramblue},
+  sequence control/.style={sequence participant, fill=diagramorange},
+  sequence store/.style={sequence participant, fill=diagramgreen},
+  sequence passive/.style={sequence participant, fill=diagramgray},
+  sequence lifeline/.style={draw=diagramline!65, densely dashed},
+  sequence message/.style={-{Latex[length=2mm]}, thick, draw=diagramline},
+  sequence return/.style={-{Latex[length=2mm]}, dashed, draw=diagramline},
+  sequence reject/.style={-{Latex[length=2mm]}, thick, draw=red!65!black},
+  sequence label/.style={font=\scriptsize, inner sep=1.5pt, align=center, auto},
+  sequence note/.style={
+    draw=diagramline!75,
+    fill=diagramorange,
+    rounded corners=1pt,
+    font=\scriptsize,
+    align=center,
+    inner sep=3pt
+  },
+  sequence phase/.style={
+    draw=diagramline!55,
+    rounded corners=1pt,
+    dashed,
+    inner sep=3pt
+  }
+}

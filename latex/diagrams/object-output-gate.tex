@@ -1,0 +1,24 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[diagram passive,diagram component,minimum width=23mm] (caller) at (0,0) {Caller};
+    \node[diagram passive,diagram component,minimum width=23mm] (inbox) at (3.4,0) {Inbox\\\scriptsize Ordered calls};
+    \node[diagram service,diagram component,minimum width=31mm] (thread) at (7.8,0) {Object thread\\\scriptsize Resident mutable state};
+    \node[diagram service,diagram component,minimum width=28mm] (gate) at (12.1,0) {Output gate\\\scriptsize Ordered results};
+    \node[diagram store,diagram component,minimum width=31mm] (store) at (12.1,-2.4) {Durability layer};
+    \draw[diagram arrow] (caller) -- node[diagram annotation,above] {request} (inbox);
+    \draw[diagram arrow] (inbox) -- node[diagram annotation,above] {dequeue} (thread);
+    \draw[diagram arrow] (thread) -- node[diagram annotation,above] {result} (gate);
+    \draw[diagram arrow] ([xshift=-5mm]gate.south) -- node[diagram annotation,left] {persist} ([xshift=-5mm]store.north);
+    \draw[diagram arrow] ([xshift=5mm]store.north) -- node[diagram annotation,right] {commit} ([xshift=5mm]gate.south);
+    \draw[diagram arrow] (gate.north) -- (12.1,1.65) -- node[diagram annotation,above] {release response after required commits} (0,1.65) -- (caller.north);
+    \begin{scope}[on background layer]
+      \draw[diagram region] (1.85,-1.05) rectangle (13.75,0.95);
+      \node[diagram title,fill=white] at (2.05,0.95) {One object activation};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Single-threaded object execution with an output gate. A result is
+  released only after the durable effects on which it depends have committed.
+  Read-only results remain ordered behind preceding writes.}
+  \label{fig:object-output-gate}
+\end{figure}

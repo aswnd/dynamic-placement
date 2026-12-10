@@ -1,0 +1,411 @@
+This chapter examines systems whose unit of placement is a named stateful
+entity that executes application code, such as an actor, virtual actor, or
+durable object. Using the object model from
+Section~\ref{subsec:stateful-single-active-objects}, it compares four dimensions.
+Activation authority determines how many activations may serve an entity.
+State location describes where working state and its durable backing reside.
+Placement changes include reactivation, state transfer, and replication.
+Deployment topology defines the geographic scope of deployment and relocation. It also considers sharding frameworks that assign
+application execution to servers and database and service-placement policies
+that inform relocation. Table~\ref{tab:related-work-comparison} summarizes
+representative systems along these dimensions.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{@{}p{0.19\textwidth}XXXX@{}}
+\toprule
+System & Activations & State location & Placement over time & Cross-region support \\
+\midrule
+Orleans~\cite{orleans} & Best-effort single & External persistence & Reactivation for cluster rebalancing & $\times$ \\
+GEO (optimistic GSI)~\cite{bernstein_geo-distribution_2017} & Best-effort single & External persistence & Reactivation after eviction & $\checkmark$ \\
+Cloudflare Durable Objects~\cite{noauthor_data_2026,noauthor_zero-latency_2024,cloudflare_uniqueness_2026} & Uniqueness checked at event start and storage access & Co-located & Static placement at creation & $\checkmark$ \\
+Rivet Actors~\cite{noauthor_architecture_2026} & Exclusivity guarantee unspecified here & Co-located & Fixed creation region. Migration between runners & $\checkmark$ \\
+Celld~\cite{celld_docs_2026} & Enforced single & Co-located, durable backing & Reactivation for cluster rebalancing & $\checkmark$ \\
+Nu~\cite{ruan_nu_2023} & Single during unreplicated proclet migration & Resident heap & State transfer of live proclets & $\times$ \\
+Lambda\-Objects~\cite{mast_lambdaobjects_2022} & One writer, backup reads & Co-located & Migratable microshards. Placement policy unspecified & $\times$ \\
+MISO~\cite{goronjic_miso_2024} & Multi-active & In-memory replicas & Replicas follow function deployment & $\times$ \\
+Histrio~\cite{buttiglieri_histrio_2024} & Conditional shard ownership & External persistence & Worker claim and release & $\times$ \\
+Shard Manager (primary-only)~\cite{lee_shard_2021} & Single & Application-dependent & Graceful shard migration & $\checkmark$ \\
+This thesis & Enforced single, including reads & Co-located & Live migration for latency reduction & $\checkmark$ \\
+\bottomrule
+\end{tabularx}
+\caption[Comparison of representative stateful execution systems.]{Comparison
+of representative stateful execution systems. A checkmark indicates documented
+cross-region deployment support. A cross indicates that such support is not
+established in the cited work.}
+\label{tab:related-work-comparison}
+\end{table}
+
+\section{Deployment Topology}
+
+This comparison distinguishes relocation within a cluster from relocation
+across geographic regions.
+
+\paragraph{Single-cluster.}
+In a single-cluster deployment, placement changes among workers within one cluster. Durable storage for object state may
+be external to that cluster. Orleans, Akka Cluster Sharding, ActOp, Styx,
+and Nu fall into this category~\cite{orleans,
+akka_cluster_sharding,newell_optimizing_2016,
+psarakis_state-migration_2026,ruan_nu_2023}.
+LambdaObjects evaluates machines at one physical location without WAN
+emulation~\cite{mast_lambdaobjects_2022}.
+Dapr distributes actors across a cluster and migrates them to healthy nodes.
+Its documentation does not specify the cluster's geographic extent or establish
+cross-region relocation support~\cite{dapr_actors}.
+\paragraph{Multi-cluster.}
+A multi-cluster deployment provides object execution and
+durability in multiple geographic regions. Cloudflare forwards requests to the
+data center where the Durable Object is located~\cite{noauthor_data_2026}.
+Rivet routes requests through its gateway to the actor's region and then to
+the runner hosting it~\cite{noauthor_architecture_2026}.
+
+Celld is an open-source runtime implementing the Cloudflare Workers and
+Durable Objects programming model~\cite{celld_compatibility_2026}. It defines a
+fleet as nodes sharing an object-storage bucket, within which placement and
+rebalancing operate~\cite{celld_docs_2026}. The documentation explicitly
+considers fleets with nodes in multiple regions, but leaves geographic
+placement and migration policy unspecified~\cite{celld_guarantees_2026}.
+In its default fleet durability mode, a node replicates writes to follower
+nodes and acknowledges them after follower persistence or object-storage
+upload completes. If the followers are in other regions, the replication path
+crosses the WAN and can increase write latency~\cite{celld_docs_2026}.
+Deploying a fleet across regions therefore requires attention to both object
+placement and the location of its durability replicas.
+
+\section{Activation Guarantees}
+
+Systems use three relevant approaches to activation authority: multi-active
+execution, best-effort single activation, and enforced single activation. This
+dimension is independent of whether placement is static or dynamic. It
+determines the authority-transfer requirements during relocation.
+
+\paragraph{Multi-active.}
+Several object activations accept operations concurrently and reconcile their state.
+Akka Distributed Cluster supports this model through Replicated Event Sourcing.
+Applications define how concurrent events update entity state and resolve
+conflicts. They can use conflict-free replicated data types (CRDTs) or
+application-specific rules. Event replication alone does not make arbitrary
+entity logic conflict-free~\cite{akka_replicated_event_sourcing_2_10_3}.
+MISO uses CRDTs and provides strong eventual consistency when replicas
+receive the same updates, with read-your-writes between replication events
+only on the accepting node. Its asynchronous replication improves local
+response latency but leaves acknowledged updates vulnerable until they reach
+another node~\cite{goronjic_miso_2024}.
+
+Cloudburst gives executor VMs mutable local caches backed by Anna's
+lattice-based key-value store. Writes are acknowledged locally and propagated
+asynchronously for merging, allowing any executor to run a function against
+its cached state~\cite{sreekanti_cloudburst_2020}.
+
+\paragraph{Best-effort single activation.}
+Orleans registers activations in a distributed directory, which rejects a new
+registration when the actor already has a registered activation. Its guarantee
+is single activation during failure-free operation and eventual convergence
+after failures.
+After a server failure, divergent membership views can cause two activations of
+the same actor to be registered in different directory partitions.
+Duplicates are detected and deactivated after membership
+converges~\cite{orleans}.
+
+GEO extends this model across datacenters with the Global Single Instance
+(GSI) protocol~\cite{bernstein_geo-distribution_2017}. A cluster seeking
+ownership broadcasts a request to every other cluster, uses local
+compare-and-swap transitions, and resolves concurrent requests through a static
+global precedence order.
+At most one cluster can hold an entry in the \emph{Owned} state, even with
+message loss. Optimistic GSI also permits activations in the \emph{Doubtful}
+state when responses time out. Exclusivity across both states is proved under
+the assumption that no messages are lost. Pessimistic GSI provides strict
+mutual exclusion~\cite{bernstein_geo-distribution_2017}.
+
+\paragraph{Enforced single activation.}
+Nu enforces physical exclusion during unreplicated proclet migration. A proclet comprises a
+heap and its executing threads. Migration rejects new invocations, including
+reads, pauses the threads, and transfers their heap, stack, and register state.
+The heap is mapped into exactly one machine's address space at a time, so the
+former location cannot serve a local read. This path does not use a lease,
+epoch, or fencing token. Nu also supports optional replication, in which
+backup proclets execute copies of operations. Its failure discussion allows
+an old primary to continue serving requests while backups reject operations
+with outdated epochs. That mechanism does not establish exclusive serving,
+including reads, across failure-driven primary replacement~\cite{ruan_nu_2023}.
+
+Unreplicated migration preserves read-and-write exclusivity while moving
+process state between machines within one cluster. Celld combines
+exclusive serving with leases, epochs, and recoverable ownership handoff, making
+it a close comparison on activation authority~\cite{celld_docs_2026}. 
+
+Shard Manager's primary-only mode explicitly guarantees that two servers do
+not serve the same shard simultaneously~\cite{lee_shard_2021}.
+
+Slicer provides optional consistent key assignments within a datacenter.
+When configured for one replica per key, no two tasks may simultaneously
+believe they own that key. Its application API checks continuous assignment
+from request arrival until result publication, detecting loss and reacquisition
+of ownership in between. This supplies an authority check on which an
+application can build consistent execution~\cite{adya_slicer_2016}.
+
+\section{State Location}
+\label{subsec:state-location}
+
+State location determines whether relocation requires state transfer.
+
+\paragraph{Resident, co-located working state.}
+Orleans and GEO retain working state in a live activation. For persistent
+actors, replacement activations reload durable state from external
+storage~\cite{orleans,bernstein_geo-distribution_2017}. GEO also supports
+volatile actors, whose state may be lost or reconstructed after failure. In
+its volatile multi-instance protocol, a replacement leader can recover state
+from surviving instances~\cite{bernstein_geo-distribution_2017}.
+In Orleans, the application explicitly checkpoints state through a persistence
+provider. After failure, a new activation restores the last checkpoint, so an
+uncheckpointed update can be lost~\cite{orleans}. The application therefore
+controls when resident changes become durable.
+
+LambdaObjects, PraaS, Styx, Cloudflare Durable Objects, Rivet Actors, Celld,
+and \textmu Actor
+co-locate state and execution~\cite{mast_lambdaobjects_2022,
+copik_process-as--service_2024,psarakis_styx_2025,noauthor_zero-latency_2024,
+noauthor_architecture_2026,celld_docs_2026,hetzel_actor_2021}. Celld also provides durable
+backing for its co-located state~\cite{celld_docs_2026}.
+
+LambdaObjects executes methods at the storage node and serializes modifying
+functions per object, while read-only functions can execute at backup
+replicas~\cite{mast_lambdaobjects_2022}.
+
+\paragraph{Transactional external state.}
+Histrio stores actor state, messages, ownership claims, and responses in
+DynamoDB. A worker conditionally claims a shard and loads its actors from
+DynamoDB. Queryable collections are fetched lazily, and retrieved items are
+cached locally~\cite{buttiglieri_histrio_2024}.
+Every effect of handling the message is committed in one DynamoDB transaction.
+An overloaded worker can release the shard for another worker to claim. This
+permits execution to relocate without state transfer, but places transactional
+storage access on every message's request path. Histrio's evaluation identifies
+this data layer as a throughput bottleneck~\cite{buttiglieri_histrio_2024}.
+
+\paragraph{Full replication.}
+Akka's distributed-cluster mode and MISO place a full copy at every location that
+may execute the entity~\cite{akka_distributed_cluster,goronjic_miso_2024}. This
+replication enables multi-active operation and eliminates the need to relocate
+an exclusive activation.
+
+These alternatives place different costs on normal execution: external-store
+systems access storage on the operation path, while multi-active systems
+propagate updates between replicas. The cluster-local persistence model in
+Section~\ref{subsec:resident-state-durable-execution} avoids WAN access for
+local requests, at the cost of transferring state during relocation.
+
+\section{Placement over Time}
+
+An object's execution location can remain fixed, change when a new activation
+starts elsewhere, or move with its resident state to another worker.
+
+\paragraph{Fixed regional placement.}
+Cloudflare Durable Objects remain in their creation location~\cite{noauthor_data_2026}.
+Rivet's architecture documentation describes fixed
+regional placement and permits movement between runners within that
+region~\cite{noauthor_architecture_2026}.
+
+\paragraph{Hash-based object-data placement.}
+Oparaca determines placement by consistently hashing the object ID
+across an embedded in-memory data grid. The Invoker owning the corresponding
+hash segment locally serializes requests to structured state, while
+unstructured state remains directly accessible in S3-compatible storage.
+Lertpongrujikorn and Amini Salehi describe hash-derived ownership and local
+locking but leave ownership leases, ownership epochs, and stale-owner fencing
+unspecified.
+Its file version IDs identify versions of stored data, and its access tokens
+authorize data access. Their description does not specify demand-driven
+reassignment of object-data ownership among Invokers. Function execution is offloaded to a
+separate FaaS engine that manages execution resources and
+autoscaling~\cite{lertpongrujikorn_object_2026}.
+
+\paragraph{Relocation through reactivation.}
+GEO changes clusters after idle eviction and subsequent reactivation. Until
+then, requests from a new location must locate and contact the existing
+activation across clusters~\cite{bernstein_geo-distribution_2017}. Movement
+therefore occurs between periods of activity.
+
+ActOp reuses Orleans's activation lifecycle to apply its own placement
+policy inside a single datacenter. The source server deactivates the actor,
+and both the source and intended destination cache a location hint. If the next
+message originates at either server, the hint places the actor at the intended
+destination. A message from another server places it at that caller, so reaching
+the intended destination remains probabilistic~\cite{newell_optimizing_2016}.
+Orleans preserves actor state across activation and deactivation on different
+servers. ActOp's placement optimization excludes migration
+cost~\cite{newell_optimizing_2016}.
+
+\paragraph{Relocation through state transfer.}
+Nu's proclet transfer uses stop-and-copy within a low-latency cluster. Stale routes
+are rejected and re-resolved through its controller~\cite{ruan_nu_2023}.
+
+Styx hashes entity keys to workers and keeps state beside execution. Its
+original design recovers failures through
+cluster-wide snapshot rollback and deterministic replay~\cite{psarakis_styx_2025}. A later extension supports scale-up
+and scale-down by repartitioning keys between workers. During online migration,
+a transaction waits for any required key still held by its old worker, while
+inactive keys move asynchronously in the background. Shadow partitions forward
+requests sent under stale client partitioning information. Migration is aligned
+with transaction epochs to preserve serializability and exactly-once
+processing~\cite{psarakis_state-migration_2026}.
+
+During worker rescaling within a cluster, Styx's online method reduces the interruption caused by stop-and-restart
+repartitioning, although the reported 10\,GB scale-down experiments still
+incur roughly 5--10\,s of downtime. Snapshots are
+disabled during migration, increasing the rollback window if a worker
+fails~\cite{psarakis_state-migration_2026}.
+
+\paragraph{Orchestrated shard handover.}
+Shard Manager supports migration across regions, including for primary-only
+applications. Its orchestrator first prepares the destination to accept
+primary-related requests forwarded by the source, then instructs the source
+to forward those requests. It next enables direct requests at the destination
+and publishes the new routing map. The source continues forwarding requests
+under old routes until they stop arriving, allowing graceful migration without
+dropping requests~\cite{lee_shard_2021}. Applications implement the handover
+callbacks and choose their persistence strategy, which may use external
+databases, cached or materialized state, or locally persisted replicated state.
+Lee et al.\ do not detail a common protocol for draining in-flight operations
+and persistence
+and sealing a final state prefix~\cite{lee_shard_2021}. The protocol in this
+thesis specifies these steps together with ownership transfer and recovery for
+resident object state.
+
+\section{Dynamic Placement Policies}
+\label{subsec:policies}
+
+Dynamic placement has been studied extensively in distributed databases and
+storage systems. These systems use observed access patterns to adapt data
+placement, replica configurations, and write ownership to geographic demand.
+
+Sharding frameworks also adapt execution placement. Slicer balances work
+within a datacenter using request rates or application-provided load metrics,
+while limiting assignment churn~\cite{adya_slicer_2016}. Shard Manager combines
+capacity constraints, regional preferences, and load-balancing goals across
+regions. Its production locality example moves application shards after an
+administrator updates their regional preferences to follow relocated database
+shards~\cite{lee_shard_2021}. This establishes cross-region locality management,
+but does not evaluate autonomous relocation based on changing request origins
+and the expected time needed to recover migration cost.
+
+PNUTS relocates the write owner of each record toward its writers~\cite{cooper_pnuts_2008}. It can change mastership without transferring the
+complete record because every region has a table replica and non-master replicas can serve stale reads.
+
+CockroachDB's follow-the-workload leaseholder rebalancing is a close analogue
+for reactive placement. It tracks requests by locality using an exponentially
+weighted moving average and considers locality and latency when transferring
+a range's lease to another replica. CockroachDB also permits follower reads, so its
+leaseholder model does not require all reads to execute at one server~\cite{cockroach_replication_2026}.
+
+Volley optimizes data placement from workload observations and leaves data
+migration to the hosting service~\cite{agarwal_volley_2010}.
+Its production trace reports that objects absent from the original placement
+computation account for about 10\% of workload objects in the following week
+and 51\% three months later~\cite{agarwal_volley_2010}. Volley proposes
+destinations and migration cost estimates. Applications implement migration,
+for example by marking the source read-only and copying its data, or by
+designating an existing replica as primary~\cite{agarwal_volley_2010}.
+The objective omits oscillation damping and
+cutover cost.
+
+SPANStore takes application-supplied access sets that identify the data centers
+from which requests originate. Its placement manager periodically chooses
+replica placements and PUT/GET replica sets for these inputs to minimize storage
+and request-serving cost subject to latency, consistency, and fault-tolerance
+requirements~\cite{wu_spanstore_2013}. Reconfiguration can violate latency SLOs
+and incur additional PUT costs. The authors expect these effects to be limited
+because only the first operation on each object in a new epoch performs the
+transition work. The transition locks the object at all data centers in its
+access set. A triggering GET reads the current GET replica set, writes the
+latest value to the new PUT replica set, and installs the new replication
+policy~\cite{wu_spanstore_2013}. Strong consistency relies on quorum
+intersection on the normal path. Its model assumes fixed access sets.
+
+Tuba periodically selects configurations using observed latency and utility
+relative to cost. One option moves a tablet's primary to another
+site~\cite{ardekani_self-configurable_2014}. It moves passive data, and
+single-primary operation is one supported configuration.
+Strongly consistent reads use either a valid fast-mode promise that the primary
+set remains unchanged or a post-read validation round trip in slow mode. If
+validation fails, the client retries the read. Reads with relaxed consistency
+can return in slow mode without this
+validation~\cite{ardekani_self-configurable_2014}.
+
+Akkio asynchronously records the frequency, type, and source datacenter of
+micro-shard accesses. A remote access triggers reevaluation, which scores
+candidate replica-set locations from configurable, recency-weighted access
+counts over the preceding days while excluding locations above resource
+thresholds. Its sample policy permits at most one migration per micro-shard
+every six hours to prevent ping-pong~\cite{annamalai_sharding_2018}. Its
+configurable multi-day history and illustrated six-hour limit provide a
+long-timescale example of reactive placement.
+
+Celld admits and rebalances cells according to node capacity within a fleet.
+Its automatic rebalancing selects hibernated cells for capacity-driven
+moves~\cite{celld_docs_2026}.
+
+Portkey targets rapidly changing edge access. Clients continuously
+profile key-access frequency and client--server latency and report them in
+windows that are 10 seconds by default. Its solver minimizes
+frequency-weighted latency using repeated greedy, self-correcting decisions. 
+A fallback dominant-node heuristic places a key nearest its most frequent
+accessor~\cite{noor_portkey_2021}. Its latency- and capacity-aware Redis key
+placement provides a precedent for short-timescale reactive policies.
+
+ActOp applies a rate limit at a different timescale and granularity. Its pairwise
+server-exchange protocol migrates actors under a communication-locality
+objective. A receiving server rejects an exchange if it recently participated
+in any exchange, regardless of the peer. The experiments use a one-minute
+cooldown~\cite{newell_optimizing_2016}.
+WPaxos's locality-adaptive majority-zone policy can delay or deny transfers to a requesting
+zone. The current object leader observes request origins and initiates handover
+when a remote zone has greater demand. The destination then starts phase~1 to
+acquire leadership~\cite{ailijiang_wpaxos_2020}.
+With immediate object stealing, competing leaders can repeatedly interrupt
+each other's progress. Adaptive object stealing mitigates this contention and
+scales better in the evaluated workload~\cite{ailijiang_wpaxos_2020}.
+
+Under Nomad's Relay option, remote accesses and migration both use the internal
+network. Its policy expresses migration bandwidth cost in equivalent remote
+accesses and compares that cost with expected access savings. Redirect sends
+clients directly to the remote data center over the Internet, avoiding that
+internal-network cost for remote accesses~\cite{tran_online_2011}.
+Its real-trace evaluation also favors
+count- and rate-based triggers over a dwell-time rule~\cite{tran_online_2011}.
+Nomad keeps data accessible during migration~\cite{tran_online_2011}.
+Its trace supports using demand to trigger relocation.
+
+Supercloud demonstrates live VM migration for geographically shifting
+workloads. Its scheduler periodically evaluates captured workload statistics
+and measured inter-datacenter latencies, triggering migration when a candidate
+placement improves the score by a configured threshold~\cite{follow-sun-cloud}.
+
+\paragraph{Forecast-based placement.}
+Proactive policies use predicted demand or costs to decide whether and when
+to move. Zhang et al. use model predictive control to optimize service
+capacity across datacenters over a finite horizon, execute the first decision,
+and replan, accounting for resource and reconfiguration
+costs~\cite{zhang_dynamic_service_2012}. Wang et al. formulate placement as a
+path through future configurations and use dynamic programming to minimize
+predicted local and migration costs. They also relate the planning horizon
+to prediction error~\cite{mmc-predicted-cost}. MAPSM predicts user mobility to
+choose a target and coordinate container
+pre-migration, memory transfer, and communication handover~\cite{zhao_mapsm_2025}.
+These works provide precedents for anticipating locality changes and balancing
+future benefit against movement cost. This thesis takes forecasts as external
+inputs and applies finite-horizon planning to individual single-active objects,
+using a relocation model that includes preparation and service interruption.
+
+\section{Summary}
+
+Activation authority, state durability, and placement policy are separate
+dimensions. This thesis investigates their integration in a runtime for named single-active
+objects with resident working state. The design makes ownership continuity,
+durable state transfer, and exclusive serving, including reads under stale
+routing, explicit parts of one protocol. The following chapters evaluate
+relocation mechanisms and cost-aware reactive and proactive policies for
+moving these objects across clusters.

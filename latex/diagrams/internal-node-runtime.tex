@@ -1,0 +1,57 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[diagram service,diagram component,minimum width=30mm] (public) at (2.5,0)
+      {Public gRPC\\\scriptsize Invoke};
+    \node[diagram service,diagram component,minimum width=35mm] (router) at (7.4,0)
+      {Router\\\scriptsize Placement / connection caches};
+    \node[diagram service,diagram component,minimum width=30mm] (internal) at (12.3,0)
+      {Internal gRPC\\\scriptsize Forwarded calls};
+    \node[diagram service,diagram component,minimum width=35mm] (manager) at (2.5,-3)
+      {Activation manager\\\scriptsize Validate placement and admit};
+    \node[diagram control,diagram component,minimum width=35mm] (guard) at (7.4,-3)
+      {Runtime lease guard\\\scriptsize Renewal and local deadline};
+    \node[diagram control,diagram component,minimum width=32mm] (etcd) at (12.3,-3)
+      {etcd\\\scriptsize Runtime lease};
+    \node[diagram service,diagram component,minimum width=35mm] (input) at (2.5,-5.25)
+      {Input worker\\\scriptsize Serial handlers + resident state};
+    \node[diagram service,diagram component,minimum width=35mm] (output) at (7.4,-5.25)
+      {Output worker\\\scriptsize Ordered persistence / results};
+    \node[diagram store,diagram component,minimum width=32mm] (pg) at (12.3,-5.25)
+      {Cluster-local\\PostgreSQL\\\scriptsize Commit mutation frames};
+    \node[diagram service,diagram component,minimum width=35mm] (upload) at (2.5,-7.6)
+      {Upload worker\\\scriptsize Committed immutable batches};
+    \node[diagram service,diagram component,minimum width=35mm] (checkpoint) at (7.4,-7.6)
+      {Checkpoint worker\\\scriptsize Materialize uploaded history};
+    \node[diagram store,diagram component,minimum width=32mm] (garage) at (12.3,-9.65)
+      {Garage\\\scriptsize Batches and checkpoints};
+    \draw[diagram arrow] (public) -- (router);
+    \draw[diagram arrow] (router.south) -- (7.4,-1.1) -- (2.5,-1.1) -- (manager.north);
+    \node[diagram annotation] at (5.6,-1.1) {local placement};
+    \draw[diagram arrow] (internal.south) -- (12.3,-1.65) -- (3.6,-1.65) -- ([xshift=11mm]manager.north);
+    \node[diagram annotation] at (9.4,-1.65) {inbound InternalInvoke};
+    \draw[diagram bidirectional] (guard) -- node[diagram annotation,above] {renew} (etcd);
+    \draw[diagram guard] (guard) -- node[diagram annotation,above] {admission} (manager);
+    \draw[diagram guard] (guard) -- node[diagram annotation,right] {result release} (output);
+    \draw[diagram arrow] (manager) -- (input);
+    \draw[diagram arrow] (input) -- node[diagram annotation,above] {results} (output);
+    \draw[diagram bidirectional] (output) -- node[diagram annotation,above] {commit} (pg);
+    \draw[diagram async] (output.south) -- (7.4,-6.45) -- (2.5,-6.45) -- (upload.north);
+    \node[diagram annotation] at (4.8,-6.45) {committed batches};
+    \draw[diagram async] (upload.south) -- (2.5,-9.65) -- node[diagram annotation,above] {upload} (garage.west);
+    \draw[diagram bidirectional] (checkpoint.east) -- (12.3,-7.6) -- (garage.north);
+    \node[diagram annotation,above] at (11.4,-7.6) {history / checkpoints};
+    \begin{scope}[on background layer]
+      \draw[diagram region] (0,-8.7) rectangle (9.9,-2.05);
+      \node[diagram title,anchor=east,fill=white] at (9.7,-2.05) {Runtime incarnation};
+      \draw[diagram region] (0.25,-8.4) rectangle (9.65,-4.25);
+      \node[diagram title,fill=white] at (0.45,-4.25) {Activation};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Internal node and runtime structure. Local and forwarded calls
+  enter the activation manager with placement evidence. The runtime lease guard
+  constrains admission and result release (dotted connections). Each activation
+  serializes execution and cluster-local persistence. Upload and checkpoint workers
+  operate in the background.}
+  \label{fig:internal-node-runtime}
+\end{figure}

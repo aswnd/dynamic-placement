@@ -1,0 +1,37 @@
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=1cm, y=1cm, font=\small]
+    % Each point denotes the state after the indicated committed prefix.
+    \path[diagram service] (0,0.65) rectangle (5.55,1.45);
+    \path[diagram store] (7.3,0.65) rectangle (12.5,1.45);
+    \node at (2.775,1.15) {Epoch $E$};
+    \node at (9.9,1.15) {Epoch $E+1$};
+    \draw[diagram arrow] (0,0) -- (13,0) node[right, font=\scriptsize] {time};
+
+    \foreach \x/\s/\v in {0.5/0/0,2/1/1,3.5/2/2,5/3/3} {
+      \filldraw[draw=diagramline, fill=diagramblue] (\x,0) circle (2.5pt);
+      \node[above, font=\scriptsize] at (\x,0.08) {$(E,\s)$};
+      \node[below, font=\scriptsize] at (\x,-0.08) {$v=\v$};
+    }
+    \foreach \x/\s/\v in {7.8/0/3,9.8/1/4,11.8/2/5} {
+      \filldraw[draw=diagramline, fill=diagramgreen] (\x,0) circle (2.5pt);
+      \node[above, font=\scriptsize] at (\x,0.08) {$(E+1,\s)$};
+      \node[below, font=\scriptsize] at (\x,-0.08) {$v=\v$};
+    }
+
+    \node[font=\scriptsize, align=center] at (6.4,1.05)
+      {Seal $E$\\at $F=3$\\and recover};
+    \draw[diagram arrow] (5,-0.55) -- (5,-1.05) -- (7.8,-1.05) -- (7.8,-0.55);
+    \node[font=\scriptsize, align=center, below] at (6.4,-1.12)
+      {Carry final state into\\the sequence-zero baseline};
+    \node[font=\scriptsize, align=center] at (2.75,-0.8)
+      {Three committed\\increment frames};
+    \node[font=\scriptsize, align=center] at (10.8,-0.8)
+      {New frames start\\at sequence one};
+  \end{tikzpicture}
+  \caption{Object state history across an epoch boundary, illustrated by a
+  counter $v$. Each mutation frame increments the counter by one. The final
+  value in epoch $E$ becomes the initial value in epoch $E+1$, where sequence
+  numbering starts again from zero. Time is schematic.}
+  \label{fig:object-state-history}
+\end{figure}

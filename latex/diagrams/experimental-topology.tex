@@ -1,0 +1,43 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[diagram passive, minimum width=28mm] (load-eu) at (0,0) {EU load generator};
+    \node[diagram service, minimum width=28mm] (lb-eu) at (0,-1.25) {Traefik EU\scriptsize\\host port 9090};
+    \node[diagram service, minimum width=34mm] (nodes-eu) at (0,-2.6) {EU runtimes\scriptsize\\RT-EU-1, RT-EU-2};
+    \node[diagram store, minimum width=28mm] (pg-eu) at (0,-4.7) {PostgreSQL EU};
+
+    \node[diagram passive, minimum width=28mm] (load-us) at (8.2,0) {US load generator};
+    \node[diagram service, minimum width=28mm] (lb-us) at (8.2,-1.25) {Traefik US\scriptsize\\host port 9091};
+    \node[diagram service, minimum width=34mm] (nodes-us) at (8.2,-2.6) {US runtimes\scriptsize\\RT-US-1, RT-US-2};
+    \node[diagram store, minimum width=28mm] (pg-us) at (8.2,-4.7) {PostgreSQL US};
+
+    \node[diagram control, minimum width=25mm] (etcd) at (0.7,-7.2) {etcd\scriptsize\\single member};
+    \node[diagram store, minimum width=31mm, minimum height=12mm] (garage) at (4.1,-7.2) {Garage\scriptsize\\single node};
+    \node[font=\small, align=center] (toxiproxy-label) at (4.1,-5.9) {Toxiproxy\\fault-test overlay};
+    \node[diagram passive, minimum width=31mm, minimum height=12mm] (forecast) at (7.5,-7.2) {Forecast service};
+
+    \begin{scope}[on background layer]
+      \node[diagram region, fill=diagramgray!35, fit=(pg-eu)(pg-us)(etcd)(garage)(forecast)(toxiproxy-label)] (toxiproxy) {};
+      \node[diagram region, fit=(lb-eu)(nodes-eu)(pg-eu),
+        label={[font=\small\bfseries]above:Cluster \texttt{eu}}] {};
+      \node[diagram region, fit=(lb-us)(nodes-us)(pg-us),
+        label={[font=\small\bfseries]above:Cluster \texttt{us}}] {};
+    \end{scope}
+
+    \draw[diagram arrow] (load-eu) -- (lb-eu);
+    \draw[diagram arrow] (lb-eu) -- (nodes-eu);
+    \draw[diagram arrow] (load-us) -- (lb-us);
+    \draw[diagram arrow] (lb-us) -- (nodes-us);
+
+    \draw[diagram bidirectional] (nodes-eu) -- node[sequence label] {internal gRPC / pre-copy} (nodes-us);
+    \draw[diagram bidirectional] (nodes-eu.south) -- (toxiproxy.north -| nodes-eu.south);
+    \draw[diagram bidirectional] (nodes-us.south) -- (toxiproxy.north -| nodes-us.south);
+  \end{tikzpicture}
+  \caption{EU--US subset of the local Docker Compose topology. AP has the same
+  cluster gateway, two nodes, and database. The optional Toxiproxy layer,
+  enabled by the fault-test Docker Compose overlay, proxies runtime connections to
+  PostgreSQL, etcd, and Garage so dependency paths can be partitioned. Each
+  runtime-to-overlay arrow represents access to the services inside. The
+  synthetic forecast service is shared.}
+  \label{fig:experimental-topology}
+\end{figure}

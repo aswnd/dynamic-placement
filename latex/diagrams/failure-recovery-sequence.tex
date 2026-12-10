@@ -1,0 +1,37 @@
+\begin{figure}[!t]
+  \centering
+  \begin{tikzpicture}[x=0.94cm,y=1cm]
+    \node[sequence passive] (source) at (0,0) {Failed source};
+    \node[sequence control] (etcd) at (2.55,0) {etcd};
+    \node[sequence service] (router) at (5.1,0) {Routing node};
+    \node[sequence service] (successor) at (7.85,0) {Successor};
+    \node[sequence store] (sourcepg) at (10.4,0) {Source\\PostgreSQL};
+    \node[sequence store] (garage) at (13,0) {Garage};
+    \foreach \p in {source,etcd,router,successor,sourcepg,garage}
+      \draw[sequence lifeline] (\p.south) -- ++(0,-12.4);
+
+    \node[sequence note] at (0,-1.05) {crash, partition, or\\local lease deadline};
+    \draw[sequence reject] (0,-1.85) -- node[sequence label] {stop lease-dependent serving} (0,-2.55);
+    \draw[sequence message] (2.55,-2.2) -- node[sequence label] {lease expires, so registration and\\placement disappear} (2.55,-3.15);
+
+    \draw[sequence message] (5.1,-3.65) -- node[sequence label, above] {placement lookup} (2.55,-3.65);
+    \draw[sequence message] (2.55,-4.35) -- node[sequence label] {conditional reassignment:\\create $E+1$ recovering} (7.85,-4.35);
+    \draw[sequence return] (7.85,-5.0) -- node[sequence label] {placement $(E+1)$} (5.1,-5.0);
+
+    \node[sequence phase, fit={(6.55,-5.4) (14.25,-10.55)},
+      label={[font=\scriptsize\bfseries, anchor=north west]north west:Reconstruct complete source history}] {};
+    \draw[sequence message] (7.85,-6.0) -- node[sequence label] {seal source epoch $E$, then obtain $F$} (10.4,-6.0);
+    \draw[sequence message] (7.85,-6.75) -- node[sequence label] {read checkpoint + contiguous prefix} (13,-6.75);
+    \draw[sequence message] (7.85,-7.5) -- node[sequence label] {read suffix through $F$} (10.4,-7.5);
+    \draw[sequence message] (7.85,-8.25) -- node[sequence label] {upload missing source frames} (13,-8.25);
+    \draw[sequence message] (7.85,-9.0) -- node[sequence label] {CAS: mark $E$ done at $F$} (2.55,-9.0);
+    \draw[sequence message] (7.85,-9.75) -- node[sequence label] {CAS: mark $E+1$ active} (2.55,-9.75);
+    \node[sequence note] at (7.85,-10.75) {open new generation, then restore\\sequence-zero startup state};
+    \draw[sequence return] (7.85,-11.65) -- node[sequence label] {execute pending invocation} (5.1,-11.65);
+  \end{tikzpicture}
+  \caption{Failure detection, reassignment, and recovery. Reassignment waits for
+  authoritative lease absence. The successor combines Garage's immutable prefix
+  with the sealed PostgreSQL suffix, completes epoch $E$, and then activates
+  epoch $E+1$.}
+  \label{fig:failure-recovery-sequence}
+\end{figure}

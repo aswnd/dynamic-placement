@@ -1,0 +1,86 @@
+% Import from a thesis section with \input{diagrams/complete-architecture}.
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}[x=1cm,y=1cm]
+      \tikzset{architecture label/.style={font=\scriptsize, align=center,
+          fill=white, inner sep=2pt, text=diagramline}}
+
+      \node[diagram passive, minimum width=25mm] (clients) at (0,0) {Clients};
+      \node[diagram service, minimum width=48mm] (global) at (0,-1.25)
+        {Global routing layer\\\scriptsize Closest healthy cluster};
+      \node[diagram control, minimum width=54mm, minimum height=14mm] (etcd) at (0,-3.25)
+        {Global control plane: etcd\\\scriptsize Placements, runtime leases,\\\scriptsize object and epoch metadata};
+
+      \foreach \region/\x in {A/-4.65,B/4.65} {
+        \node[diagram service, minimum width=42mm, minimum height=12mm]
+          (gateway-\region) at (\x,-5.15)
+          {Cluster gateway\\\scriptsize Select a healthy node};
+        % Offset outlines indicate multiple nodes with the same structure.
+        \path[draw=diagramline!60, rounded corners=1.5pt, fill=diagramblue!35]
+          (\x-2.12,-8.42) rectangle (\x+2.30,-6.48);
+        \path[draw=diagramline!75, rounded corners=1.5pt, fill=diagramblue!65]
+          (\x-2.20,-8.50) rectangle (\x+2.22,-6.56);
+        \node[diagram service, minimum width=44.2mm, minimum height=19.4mm]
+          (nodes-\region) at (\x,-7.61)
+          {Nodes\\\scriptsize Router + placement cache\\\scriptsize Runtime + object activations};
+        \node[diagram store, minimum width=43mm, minimum height=14mm]
+          (pg-\region) at (\x,-10.72)
+          {Cluster-local write buffer\\\scriptsize PostgreSQL\\\scriptsize Committed mutation frames};
+        \begin{scope}[on background layer]
+          \path[diagram region] (\x-2.55,-11.95) rectangle (\x+2.55,-4.25);
+          \node[font=\small\bfseries, anchor=south] at (\x,-4.20) {Cluster \region};
+        \end{scope}
+      }
+
+      \node[diagram store, minimum width=58mm, minimum height=14mm] (garage) at (0,-13.40)
+        {Global object storage: Garage\\\scriptsize Immutable mutation batches\\\scriptsize and materialized checkpoints};
+
+      \draw[diagram arrow] (clients) -- (global);
+      \draw[diagram arrow] (global.west) -| (gateway-A.north);
+      \draw[diagram arrow] (global.east) -| (gateway-B.north);
+      \foreach \region in {A,B} {
+        \draw[diagram arrow] (gateway-\region.south) -- (nodes-\region.north);
+      }
+
+      \draw[diagram bidirectional] ([xshift=-15mm]etcd.south)
+        -- (-1.50,-6.15) -- (-3.05,-6.15) -- (-3.05,-6.64);
+      \draw[diagram bidirectional] ([xshift=15mm]etcd.south)
+        -- (1.50,-6.15) -- (3.05,-6.15) -- (3.05,-6.64);
+      \node[architecture label] at (0,-5.02) {Placement coordination\\Runtime leases};
+
+      \draw[diagram bidirectional] ([yshift=4mm]nodes-A.east)
+        -- node[architecture label, above=1pt] {Forward requests} ([yshift=4mm]nodes-B.west);
+      \draw[diagram bidirectional] ([yshift=-4mm]nodes-A.east)
+        -- node[architecture label, below=1pt] {Handover / pre-copy} ([yshift=-4mm]nodes-B.west);
+
+      \foreach \region in {A,B} {
+        \draw[diagram bidirectional] (nodes-\region.south)
+          -- node[architecture label] {Commit mutations\\Read local history} (pg-\region.north);
+      }
+
+      % Representative cross-cluster recovery access; the reverse is analogous.
+      \draw[diagram arrow, densely dotted]
+        ([xshift=-15mm]nodes-B.south) -- (3.15,-9.58)
+        -- (-1.70,-9.58) -- (-1.70,-10.72) -- (pg-A.east);
+      \node[architecture label, anchor=south, fill=none] at (0,-9.45)
+        {Recovery: access the former\\owner's cluster-local buffer};
+
+      % Upload/reconstruction workers belong to the runtime, not PostgreSQL.
+      \draw[diagram bidirectional] (nodes-A.west) -- (-7.65,-7.61)
+        -- (-7.65,-13.40) -- (garage.west);
+      \draw[diagram bidirectional] (nodes-B.east) -- (7.65,-7.61)
+        -- (7.65,-13.40) -- (garage.east);
+      \node[architecture label] at (-5.22,-13.00) {Asynchronous upload\\Recovery / checkpoint reads};
+      \node[architecture label] at (5.22,-13.00) {Asynchronous upload\\Recovery / checkpoint reads};
+
+    \end{tikzpicture}
+  }
+  \caption{Complete system architecture across two clusters. Global routing
+  selects a healthy cluster, whose cluster gateway distributes requests to
+  nodes. Nodes coordinate placements and runtime leases through etcd, forward
+  requests to the owning runtime, and commit mutations to cluster-local PostgreSQL.
+  Runtimes upload immutable history and checkpoints to Garage asynchronously
+  and recover state from Garage and the former owner's cluster-local buffer.}
+  \label{fig:complete-architecture}
+\end{figure}

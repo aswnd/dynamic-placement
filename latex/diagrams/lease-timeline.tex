@@ -1,0 +1,36 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.35cm,y=1cm]
+    \draw[diagram arrow] (0,0) -- (9,0) node[right, font=\scriptsize] {real time};
+    \draw[diagram arrow] (0,-2.4) -- (9,-2.4) node[right, font=\scriptsize] {real time};
+    \node[anchor=east, font=\small\bfseries] at (0,0) {Grantor};
+    \node[anchor=east, font=\small\bfseries] at (0,-2.4) {Holder};
+
+    \draw[thick, diagramorange] (2,0) -- (8,0);
+    \node[sequence label, above] at (5,0) {grantor lease interval};
+    \draw[thick, diagramblue] (1,-2.4) -- (7,-2.4);
+    \node[sequence label, above] at (5,-2.4) {conservative local interval};
+
+    \draw[diagram arrow] (1,-2.15) -- node[sequence label, above, sloped] {grant / renew request} (2,-0.25);
+    \draw[diagram arrow] (2.25,-0.25) -- node[sequence label, above, sloped] {delayed response} (3.3,-2.15);
+
+    \draw[diagramline] (2,-0.15) -- (2,0.15)
+      node[font=\scriptsize, align=center, anchor=south, yshift=3pt] {grant recorded};
+    \draw[diagramline] (8,-0.15) -- (8,0.15)
+      node[font=\scriptsize, align=center, anchor=south, yshift=3pt] {grantor expiry};
+    \draw[diagramline] (1,-2.55) -- (1,-2.25)
+      node[font=\scriptsize, align=center, anchor=north, yshift=-3pt] {request sent};
+    \draw[diagramline] (3.3,-2.55) -- (3.3,-2.25)
+      node[font=\scriptsize, align=center, anchor=north, yshift=-3pt] {response received};
+    \draw[diagramline] (7,-2.55) -- (7,-2.25)
+      node[font=\scriptsize, align=center, anchor=north, yshift=-3pt] {local deadline};
+
+    \draw[decorate, decoration={brace, mirror, amplitude=4pt}, diagramline]
+      (3.3,-3.15) -- (7,-3.15)
+      node[midway, below=4pt, font=\scriptsize, align=center] {usable authority after\\the response arrives};
+  \end{tikzpicture}
+  \caption{Safe lease timing across different grantor and holder clocks. The
+  horizontal alignment represents elapsed real time. The two processes derive
+  deadlines from their own local clocks.}
+  \label{fig:lease-timeline}
+\end{figure}

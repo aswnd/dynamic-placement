@@ -1,0 +1,33 @@
+[project]
+name = "master-thesis"
+version = "0.1.0"
+description = "Geo-distributed stateful execution prototype and thesis experiments"
+requires-python = ">=3.13"
+dependencies = [
+    "matplotlib>=3.10,<4",
+    "numpy>=2,<3",
+    "pymupdf>=1.26,<2",
+    "pytest>=9.1.1",
+    "pyyaml>=6,<7",
+    "ruff>=0.16.8",
+    "scipy>=1.16,<2",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["deploy", "experiments", "oracle", "prototype"]
+# Deployment smoke_test.py scripts are executable integration checks.
+python_files = ["test_*.py"]
+# Several stages have identically named test modules.
+addopts = "--import-mode=importlib"
+# Support the script-style imports used by experiment and container entry points.
+pythonpath = [
+    ".",
+    "deploy/hetzner",
+    "experiments",
+    "experiments/analysis",
+    "experiments/stage1",
+    "experiments/stage2",
+    "experiments/stage3",
+    "prototype/loadgen",
+    "prototype/forecast",
+]

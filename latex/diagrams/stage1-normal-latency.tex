@@ -1,0 +1,52 @@
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=0.098cm,y=0.82cm,font=\scriptsize]
+    % Arguments: row, ingress, routing, enqueue/output gate,
+    % execution through persistence, return, residual, total, sample count.
+    \newcommand{\latencybar}[9]{%
+      \pgfmathsetmacro{\xa}{#2}%
+      \pgfmathsetmacro{\xb}{\xa+#3}%
+      \pgfmathsetmacro{\xc}{\xb+#4}%
+      \pgfmathsetmacro{\xd}{\xc+#5}%
+      \pgfmathsetmacro{\xe}{\xd+#6}%
+      \pgfmathsetmacro{\xf}{\xe+#7}%
+      \filldraw[fill=diagramblue,draw=diagramline,thin] (0,#1-0.25) rectangle (\xa,#1+0.25);
+      \filldraw[fill=diagramorange,draw=diagramline,thin] (\xa,#1-0.25) rectangle (\xb,#1+0.25);
+      \filldraw[fill=diagramgray,draw=diagramline,thin] (\xb,#1-0.25) rectangle (\xc,#1+0.25);
+      \filldraw[fill=diagramgreen,draw=diagramline,thin] (\xc,#1-0.25) rectangle (\xd,#1+0.25);
+      \filldraw[fill=diagramred,draw=diagramline,thin] (\xd,#1-0.25) rectangle (\xe,#1+0.25);
+      \filldraw[fill=diagramline!35,draw=diagramline,thin] (\xe,#1-0.25) rectangle (\xf,#1+0.25);
+      \node[anchor=west] at (\xf+1.3,#1) {#8\,ms ($n=#9$)};
+    }
+
+    \node[anchor=east] at (-1.5,3) {EU read};
+    \node[anchor=east] at (-1.5,2) {EU write};
+    \node[anchor=east] at (-1.5,1) {US read};
+    \node[anchor=east] at (-1.5,0) {US write};
+
+    \latencybar{3}{0.755478055}{0.062654358}{0.039801376}{0.085315586}{1.765214600}{0.022600935}{2.731}{6,717}
+    \latencybar{2}{0.757534385}{0.063889114}{0.039021292}{2.931038247}{1.840822327}{0.026446367}{5.659}{6,783}
+    \latencybar{1}{0.943014177}{50.080913892}{0.039837352}{0.077220544}{48.629039496}{0.021863924}{99.792}{6,726}
+    \latencybar{0}{0.948407955}{50.290300144}{0.038478423}{2.843522907}{48.685223647}{0.024165536}{102.830}{6,774}
+
+    \draw[->,draw=diagramline] (0,-0.48) -- (105,-0.48) node[anchor=west] {ms};
+    \foreach \x in {0,25,50,75,100} {
+      \draw[draw=diagramline] (\x,-0.42) -- (\x,-0.54);
+      \node[anchor=north] at (\x,-0.57) {\x};
+    }
+
+  \end{tikzpicture}
+  \par\smallskip
+  {\scriptsize\begin{tabular}{lll}
+    \textcolor{diagramblue}{\rule{1em}{.7em}} Ingress &
+    \textcolor{diagramorange}{\rule{1em}{.7em}} Routing &
+    \textcolor{diagramgray}{\rule{1em}{.7em}} Enqueue/output gate\\
+    \textcolor{diagramgreen}{\rule{1em}{.7em}} Execution/persistence &
+    \textcolor{diagramred}{\rule{1em}{.7em}} Return &
+    \textcolor{diagramline!35}{\rule{1em}{.7em}} Residual
+  \end{tabular}}
+  \caption{Mean request-latency components by origin and method in the
+    \texttt{S1-01} steady window. Segments sum to the end-to-end mean, not the
+    percentiles in Table~\ref{tab:s1-mixed-reference}.}
+  \label{fig:stage1-normal-latency}
+\end{figure}

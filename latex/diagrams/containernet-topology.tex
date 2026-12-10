@@ -1,0 +1,81 @@
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}[x=1cm,y=1cm]
+      \tikzset{
+        topology switch/.style={diagram service,minimum width=30mm,
+          minimum height=12mm},
+        topology router/.style={diagram control,circle,minimum size=19mm,
+          inner sep=2pt},
+        topology hint/.style={diagram passive,draw=diagramline!45,
+          text=diagramline!65,font=\scriptsize,minimum width=22mm},
+        topology lan/.style={thick,draw=diagramline},
+        topology wan/.style={thick,dashed,draw=diagramline},
+        topology access/.style={thick,densely dotted,draw=diagramline},
+        topology label/.style={diagram annotation,font=\small}
+      }
+
+      \node[topology router] (wan) at (0,-0.5) {WAN core\\router};
+      \node[topology router] (router-EU) at (-5,1.5) {Cluster\\router};
+      \node[topology router] (router-US) at (5,1.5) {Cluster\\router};
+      \node[topology router] (router-AP) at (0,-4) {Cluster\\router};
+
+      \node[topology switch] (lan-EU) at (-5.5,4.5)
+        {OVS switch\\\small 10.10.1.0/24};
+      \node[topology switch] (lan-US) at (5.5,4.5)
+        {OVS switch\\\small 10.10.2.0/24};
+      \node[topology switch] (lan-AP) at (0,-6.5)
+        {OVS switch\\\small 10.10.3.0/24};
+      \node[diagram title,anchor=center] at (-5.5,8.3) {Cluster EU};
+      \node[diagram title,anchor=center] at (5.5,8.3) {Cluster US};
+      \node[diagram title,anchor=center] at (0,-8) {Cluster AP};
+
+      \foreach \cluster in {EU,US,AP} {
+        \draw[topology lan] (lan-\cluster) -- (router-\cluster);
+        \draw[topology wan] (router-\cluster) -- (wan);
+      }
+      \node[topology label] at (-2.2,1.5) {10.20.0.0/30\\14.58 ms};
+      \node[topology label] at (2.2,1.5) {10.20.0.4/30\\38.45 ms};
+      \node[topology label,anchor=west] at (0.2,-2.3)
+        {10.20.0.8/30\\71.63 ms};
+
+      \node[diagram passive] (load-EU) at (-5.5,7.3) {Load generator};
+      \node[diagram passive] (load-US) at (5.5,7.3) {Load generator};
+      \node[diagram passive] (load-AP) at (4,-6.5) {Load\\generator};
+      \draw[topology access] (load-EU) -- (lan-EU)
+        node[midway,topology label,left] {0.1 ms};
+      \draw[topology access] (load-US) -- (lan-US)
+        node[midway,topology label,right] {0.1 ms};
+      \draw[topology access] (load-AP) -- (lan-AP)
+        node[midway,topology label,above] {0.1 ms};
+
+      \node[diagram service] (forecast) at (-8,2.2) {Forecast\\service};
+      \draw[topology lan] (forecast) -- (lan-EU);
+      \node[topology hint] (services-EU) at (-2.3,5.6)
+        {Other containers\\$\cdots$};
+      \node[topology hint] (services-US) at (2.3,5.6)
+        {Other containers\\$\cdots$};
+      \node[topology hint] (services-AP) at (-4,-6.5)
+        {Other containers\\$\cdots$};
+      \foreach \cluster in {EU,US,AP} {
+        \draw[topology lan,draw=diagramline!45] (services-\cluster) -- (lan-\cluster);
+      }
+
+      \draw[topology lan] (-7.8,-9.1) -- (-6.8,-9.1);
+      \node[diagram annotation,anchor=west] at (-6.7,-9.1) {Unshaped LAN};
+      \draw[topology wan] (-2.7,-9.1) -- (-1.7,-9.1);
+      \node[diagram annotation,anchor=west] at (-1.6,-9.1) {WAN delay};
+      \draw[topology access] (1.8,-9.1) -- (2.8,-9.1);
+      \node[diagram annotation,anchor=west] at (2.9,-9.1) {Generator access delay};
+    \end{tikzpicture}%
+  }
+  \caption{Containernet network graph for one emulation on one Linux host.
+  Each cluster has a /24 LAN connected through an OVS switch and a cluster
+  router to the shared WAN core router. WAN links use separate /30 subnets.
+  Labels on dashed and dotted links give the configured TCLink delay per
+  endpoint, rounded to two decimal places for WAN links. Solid LAN links are
+  unshaped. The forecast service resides in EU. Faint placeholders represent
+  the remaining containers, each connected individually to its cluster's
+  switch.}
+  \label{fig:containernet-topology}
+\end{figure}

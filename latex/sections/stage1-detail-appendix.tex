@@ -1,0 +1,195 @@
+These tables and figures retain trial-level observations and component
+breakdowns from Section~\ref{subsec:results-baseline}.
+
+\FloatBarrier
+\section{Execution and Validation Counts}
+
+A multi-object audit report may contain several object checks.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Completed Stage~1 executions and passing validation reports.}
+  \label{tab:stage1-validation-counts}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Group & Executions & Audits & Invariants\\
+    \midrule
+    Serving/capacity (S1-01--15, excluding S1-08) & 14 & 14 & 14\\
+    Recovery pause sweep (three trials per duration) & 9 & --- & 9\\
+    Fault cases (S1-19--28, three executions each) & 30 & 30 & 30\\
+    History checks (S1-30--31) & 2 & 2 & 2\\
+    \midrule
+    Total & 55 & 46 & 55\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The multi-object executions passed 44 per-object audits and four invariant
+reports. Recovery checks cover 11{,}138 executions and 9{,}286 benchmark
+observations. The dash marks a final hash-chain audit omitted by the dedicated
+recovery-timing driver, which ended after collecting native read probes.
+Validation of these read-only trials used logged executions and observed
+state. Their final persisted history was not independently audited.
+
+\FloatBarrier
+\section{Normal-Service Diagnostics}
+
+Routing includes placement lookup and
+forwarding. Execution includes application work through PostgreSQL persistence.
+Garage upload is asynchronous, and signed residuals reflect uninstrumented
+time and cross-host clock uncertainty.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Placement-cache and latency diagnostics for the local and
+    mixed-origin baselines. The local activation was ready before the first read.}
+  \label{tab:s1-cache-diagnostics}
+  \begin{tabular}{@{}llr@{}}
+    \toprule
+    Run & Measure & Value\\
+    \midrule
+    EU-local baseline & First-read placement-cache miss & 799~ms\\
+    EU-local baseline & Steady-window cache hits / requests & 27{,}000/27{,}000\\
+    Mixed-origin reference & Steady-window requests above 250~ms & 0\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\input{diagrams/stage1-capacity-latency}
+\input{diagrams/stage1-write-pressure-latency}
+\input{diagrams/stage1-traffic-origin-latency}
+\input{diagrams/stage1-multi-object-latency}
+
+\FloatBarrier
+\section{Overload Diagnostics}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Supplementary load and overload observations. The node in the
+    64~KiB workload was killed by the operating system after exhausting memory.}
+  \label{tab:s1-overload-diagnostics}
+  \begin{tabular}{@{}p{0.31\textwidth}p{0.40\textwidth}r@{}}
+    \toprule
+    Workload & Measure & Value\\
+    \midrule
+    High-load follow-up & Last completed plateau & 1{,}250 requests/s\\
+    High-load follow-up & Plateau at termination & 1{,}500 requests/s\\
+    Forwarded ramp & Overload reached & No\\
+    Four EU-local runs & Offered rate and duration per run & 50 requests/s, 600~s\\
+    Four EU-local runs & Completion fraction & 100\%\\
+    64~KiB mutations & Write p95, 0--450~s & 12.9~ms\\
+    64~KiB mutations & Write p95, 450--480~s & 648.6~ms\\
+    64~KiB mutations & Time to node termination & About 488~s\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\FloatBarrier
+\section[Multi-Object Detail]{Multi-Object Deployment Detail}
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \caption{Multi-object latency by ingress/owner cluster and method. Each
+    entry is end-to-end p50/p95/p99 in milliseconds. All traffic is local to
+    its object's cluster.}
+  \label{tab:s1-multi-object-method}
+  \begin{tabular}{llll}
+    \toprule
+    Run & Cluster & Read & Write\\
+    \midrule
+    \texttt{S1-12} & EU & 2.927/3.624/6.183 & 5.987/7.403/11.909\\
+    \texttt{S1-13} & EU & 6.190/10.786/13.126 & 7.142/11.140/13.743\\
+    \texttt{S1-14} & EU & 2.913/3.709/6.660 & 5.913/7.501/11.468\\
+                   & US & 2.467/3.418/4.797 & 4.769/6.630/7.915\\
+                   & AP & 2.835/3.454/4.345 & 5.646/6.887/8.052\\
+    \texttt{S1-15} & EU & 5.956/10.501/13.546 & 7.158/11.151/14.910\\
+                   & US & 3.375/6.415/8.898 & 4.994/8.330/11.056\\
+                   & AP & 4.992/9.580/11.268 & 6.495/10.095/12.253\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Per-object steady-window outcomes. Latency ranges span the
+    minimum and maximum per-object percentile, combining reads and writes.
+    Enqueue wait reports the maximum p95 across object--method pairs.
+    Latencies and waits are in milliseconds.}
+  \label{tab:s1-per-object-latency}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Measure & \texttt{S1-13} & \texttt{S1-14} & \texttt{S1-15}\\
+    \midrule
+    Objects & 10 & 3 & 30\\
+    p50 range & 4.136--9.179 & 3.949--4.013 & 3.312--8.949\\
+    p95 range & 6.431--12.610 & 6.126--6.992 & 6.090--12.440\\
+    p99 range & 9.534--15.423 & 7.436--9.970 & 8.448--15.966\\
+    Object with highest p50 & \texttt{1301} & \texttt{1402} & \texttt{1501}\\
+    Object with highest p95 and p99 & \texttt{1301} & \texttt{1401} & \texttt{1501}\\
+    Maximum enqueue-wait p95 & 0.074 & 0.059 & 0.133\\
+    Offered/achieved requests/s per object & 10.0/10.0 & 10.0/10.0 & 10.0/10.0\\
+    Requests above 250~ms & 0 & 0 & 0\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Steady-window p95 resource use in the multi-object deployments.
+    Container CPU percentages sum usage across cores.}
+  \label{tab:s1-multi-object-resources}
+  \begin{tabular}{@{}llrrrr@{}}
+    \toprule
+    Run & Cluster & \shortstack{Node CPU\\(\%)} & \shortstack{Node memory\\(GiB)}
+      & \shortstack{PostgreSQL\\CPU (\%)} & \shortstack{PostgreSQL block\\writes (MiB/s)}\\
+    \midrule
+    \texttt{S1-12} & EU & 89.9 & 2.30 & 1.63 & 0.35\\
+    \texttt{S1-13} & EU & 120.8 & 2.48 & 8.83 & 1.78\\
+    \texttt{S1-14} & EU & 160.3 & 2.87 & 1.42 & 0.35\\
+                   & US & 107.8 & 3.17 & 0.98 & 0.36\\
+                   & AP & 6.6 & 0.20 & 1.30 & 0.37\\
+    \texttt{S1-15} & EU & 162.0 & 3.48 & 8.36 & 1.75\\
+                   & US & 151.8 & 4.26 & 6.50 & 2.12\\
+                   & AP & 68.8 & 0.93 & 7.95 & 2.00\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{Recovery Trial Observations}
+
+Gateway, direct-node, and Locust columns record sampled first-success times
+from the replacement. All containers share a host clock.
+
+\input{tables/recovery-trials-table}
+
+\input{tables/recovery-outcomes-table}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Recovery response-path diagnostics across nine trials. Completion
+    intervals use the earliest replacement-executed Locust request in each trial.
+    Native probes use separate connections, processes, concurrency, and deadlines.}
+  \label{tab:s1-recovery-response-diagnostics}
+  \begin{tabular}{@{}p{0.72\textwidth}r@{}}
+    \toprule
+    Measure & Observed value\\
+    \midrule
+    Execution to gateway completion & 0.47--5.80~ms\\
+    Execution to client completion & 8.26--21.34~s\\
+    Gateway-completed replacement requests before first Locust replacement success & 192--292\\
+    Maximum gap in the 250~ms client heartbeat & 260.1~ms\\
+    Inconclusive invariant reports & 0\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{Supplementary Latency Breakdowns}
+
+\input{diagrams/stage1-mutation-latency}
+
+\input{diagrams/stage1-recovery-latency}
+
+\input{diagrams/stage1-fault-boundary-latency}

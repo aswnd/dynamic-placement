@@ -1,0 +1,18 @@
+version: 1
+name: capacity-ramp-large-payload
+description: A linear load ramp with a 64 MiB object and 64 KiB mutations reveals saturation, queueing, and generator drops.
+duration: 10m
+workloads:
+  - name: benchmark-12-large-payload
+    object: {kind: benchmark, id: 12, placement_hint: eu}
+    methods: {read: 0.9, write: 0.1}
+    initial_state_size: 67108864
+    mutation_size: 65536
+    regions:
+      eu:
+        interpolation: linear
+        rate:
+          - {at: 0s, rps: 10}
+          - {at: 8m, rps: 300}
+      us: [{at: 0s, rps: 0}]
+      ap: [{at: 0s, rps: 0}]

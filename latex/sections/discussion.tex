@@ -1,0 +1,353 @@
+The results connect relocation performance to three decisions: which mechanism
+to use, whether locality gains justify a move, and when to schedule cutover.
+Heavy-mutation and multi-object workloads also reveal costs that placement
+decisions must account for: final draining and latency experienced by stationary
+objects during other objects' relocations.
+
+\section{Safety and Availability}
+\label{subsec:system-progress}
+
+Under the assumptions of Section~\ref{subsec:failure-domains}, a partition
+may make affected objects unavailable. An owner with a valid lease and access to storage can continue
+serving its objects while others wait. Shared dependency failures can affect
+more objects.
+
+Recovery measurements should record when the replacement can serve requests
+and when the application receives a successful response. In all nine
+pause-sweep trials, independent gateway and direct-node probes succeeded while
+the source remained paused, before Locust recorded successful completions
+(Table~\ref{tab:s1-recovery-summary}). Traces placed the additional delay between
+gateway completion and client return. The client configuration should therefore
+accompany reported recovery times.
+
+Recovery requires authoritative lease absence and reconstruction of the
+committed prefix. Shortening the lease can reduce the wait for expiry, but also
+leaves less time to tolerate renewal delays.
+
+Recovery availability also depends on upload progress: until \textsc{done}
+certifies a complete Garage history, an inaccessible source PostgreSQL buffer
+can delay recovery. Upload progress therefore matters beyond relocation cost.
+
+The partition, stale-route, and restarted-source probes exercised the authority
+boundary, while histories and audits checked continuity of committed state
+(Tables~\ref{tab:s1-fault-matrix} and~\ref{tab:s2-failure-matrix}). These results
+support the safety argument in Section~\ref{subsec:request-safety}: stale
+requests were rejected, sealed epochs stayed closed, and successors resumed
+from the committed history.
+
+The design prioritizes consistency over availability during partitions.
+Serving requires exclusive authority and the complete committed prefix, so an
+affected object remains unavailable while either prerequisite is missing.
+This preserves single-active semantics for both reads and writes and the
+continuity of committed state. In the evaluated deployment, a single etcd
+quorum spans all three clusters, so a cluster isolated from the majority cannot
+renew its runtime leases and stops serving its resident objects when their
+local lease deadlines expire (with a configured TTL of 15 seconds), even for
+users whose requests and state access remain entirely within that cluster.
+Preserving local service through such partitions would require a different
+authority structure, such as cluster-local or hierarchical coordination that retains
+cluster ownership during isolation and prevents conflicting reassignment
+elsewhere. Cluster-local durability makes a further tradeoff:
+acknowledging writes after the local PostgreSQL commit, with asynchronous
+upload to Garage, keeps WAN storage latency off the normal response path.
+Recovery then depends on access to the source PostgreSQL until its epoch is
+sealed and certified complete in Garage. The design thus favors low latency
+during failure-free operation while accepting reduced recovery availability
+when the source cluster's durable state is inaccessible.
+
+\section{Pre-copy vs. Drain-then-reassign}
+
+Pre-copy moves state preparation into the period when the source still serves.
+This reduced the completion gap in the reference comparison and in all ten
+run pairs using the same settings against eager drain-then-reassign
+(Tables~\ref{tab:s2-reference-times} and~\ref{tab:s2-eager-notification}).
+In these comparisons, pre-copy combines a longer relocation invocation duration
+with a shorter interruption. The placement policy should therefore account for
+the source latency and shared-resource costs incurred during preparation,
+together with the waiting cost of requests exposed to the final interruption.
+It also needs separate estimates of total relocation duration and interruption
+to weigh this tradeoff and start preparation early enough to meet a planned
+completion time.
+
+Under heavy mutation, the work remaining at the admission fence becomes
+decisive. Drain-then-reassign produced shorter completion gaps in all three
+run pairs using the same settings at 30 requests/s, with every request succeeding. Pre-copy's
+longer final-upload stages accompanied this reversal
+(Table~\ref{tab:s2-containernet-256-rate}). Mechanism selection should therefore
+consider both the state prepared at the target and the outstanding final drain.
+
+The catch-up barrier explains why these costs can differ. It waits for a fixed
+persisted watermark while the source continues admitting writes. Later writes
+can remain pending in the upload and streaming pipelines when admission is
+fenced. Preparation gives the target a head start, while continued mutations
+can add work to the final drain. The source also uploads to Garage while
+streaming to the passive target, sharing resources with ordinary service.
+These mechanisms make backlog at fencing a useful candidate predictor of
+interruption.
+
+The remaining interruption includes draining, durable sealing, placement
+commit, and target readiness. Routing and waiting dominate request latency
+during this interval (Table~\ref{tab:s2-reference-request-latency}). The
+separate target-activation transaction also supports fallback recovery:
+assigning a \textsc{recovering} successor permits ordinary Garage recovery
+when the passive copy is lost or incomplete. Making the successor
+\textsc{active} in the source's cutover transaction would first require target
+acknowledgment of the final frame $F$, coupling cutover to the stream.
+
+\section{Relocation Break-Even}
+
+Relocation should repay its interruption before demand moves on. Extending the
+US burst from 20 to 30 seconds changed the aware policies' and offline planner's
+choice from staying to a round trip (Section~\ref{subsec:results-transient-demand}).
+This contrast exposes the decision boundary: savings for remote demand must
+cover both cutovers and the increased latency of requests left behind.
+
+The observed payback curves in Section~\ref{subsec:payback-results} show how
+these costs accumulate. A sustained shift repays the initial latency cost
+through subsequent local service. A short burst can end before that happens,
+and the return move consumes part of the outbound locality gain. Even in the
+longer burst, proactive aware's improvement over static was a modest 5.27~ms
+per offer (95\% CI 0.34--10.20~ms). Placement should therefore price the full
+expected path, including the return move.
+
+The short-burst results also show why interruption cost belongs in that
+decision. Reactive aware avoided round trips and had lower latency than
+reactive free in both the single and repeated short bursts
+(Section~\ref{subsec:results-transient-demand}). However, proactive free had
+lower mean latency than proactive aware in the single short burst. Advance
+scheduling can therefore make a temporary move worthwhile under demand for
+which a reactive round trip is costly. Under oscillating demand, static
+placement had lower latency than proactive aware even with a perfect demand
+forecast. Predicting the next destination correctly does not ensure that the
+locality gain repays the interruption.
+
+\section{Effects on Stationary Objects}
+\label{sec:stationary-object-discussion}
+
+Relocation changes the latency experienced by objects sharing a deployment.
+In scenario~09, proactive aware improved locality for the two moving objects,
+while the stationary object's mean latency rose from 5.06 to 21.96~ms and
+its average run-level p99 rose from 13.84 to 329.70~ms
+(Table~\ref{tab:stage3-objects}). Its placement and steady EU demand stayed
+the same. Reactive aware also moved the other two objects, with the stationary
+object averaging 5.43~ms. The timing and request paths involved in a move
+therefore deserve attention alongside its state-transfer work.
+
+Joining the stationary object's client requests to their recorded latency
+breakdowns locates most of the increase after execution finishes at the node.
+Across the five seeds, the mean interval from execution completion to client
+completion was 1.98~ms under static placement, 2.01~ms under reactive aware,
+and 18.60~ms under proactive aware. Mean execution-through-persistence time
+remained close to 0.8~ms for all three policies. The return interval includes
+response transport and client handling, making these shared parts of the
+request path a priority for investigation.
+
+The EU generator uses one gRPC channel for all three objects. Proactive aware
+starts the moves shortly before the demand shifts at 180 and 360~s, while EU
+still issues requests to the moving objects. Requests waiting for those
+handovers consequently share the EU client and connection with the stationary
+object's requests. Reactive aware moves after demand has shifted, when requests
+to the moving objects originate from the destination clusters. This difference
+makes interference in shared response handling a candidate explanation for
+the stationary object's latency peaks around proactive cutovers. Repeating
+the workload with separate channels and then separate client processes per
+object would test this explanation. Correlating gateway completion with client
+return would further locate the delay within the return interval.
+
+Placement evaluation should therefore include both aggregate latency and
+per-object outcomes across the deployment. Locality gains for moving objects
+can coexist with substantial delays for stationary objects, especially in the
+tail. A policy that accounts for these effects would price the expected delay
+to other objects sharing the affected resources. Once the source of that delay
+is identified, resource isolation or coordination of moves could reduce its
+cost. Experiments varying relocation concurrency should measure stationary
+objects' response paths as well as the moving objects' interruption.
+
+\section{Demand-Aware Relocation Timing}
+
+Once a move is worthwhile, demand-aware timing can reduce the number of
+requests exposed to its interruption.
+
+The sustained-shift results support advance scheduling when demand moves
+between clusters. Proactive aware had lower mean latency than reactive aware
+in the abrupt and gradual shifts and the three-cluster journeys
+(Section~\ref{subsec:results-sustained-shifts}). Preparing before the transition
+can increase the time spent serving new demand locally
+(Table~\ref{tab:stage3-regional-phases}). The three-object comparison left the
+latency difference unresolved, so these results do not establish a uniform
+advantage across workloads.
+
+The pre-peak lull illustrates a separate benefit of timing. Both proactive
+variants chose the same destination, but the earlier aware cutovers overlapped
+with fewer offers and had lower mean latency
+(Section~\ref{subsec:results-lull-timing}). This supports accounting for expected
+demand during interruption when scheduling relocation. The post-peak experiment
+left the latency difference unresolved. The benefit therefore depends on the
+demand pattern and the resulting schedules.
+
+Interruption-aware pricing did not generally improve reactive placement: the
+paired comparisons favored aware in four scenarios and free in eight, with
+six unresolved (Table~\ref{tab:stage3-paired-outcomes}). The decision logs and
+relocation timelines show a mechanism behind these losses. The reactive policy
+extrapolates demand weights with a 30-second half-life over a 120-second
+horizon. These weights retain demand from the previous cluster after a shift,
+and the additional waiting cost $\Lambda D^2/2$
+(Equation~\ref{eq:relocation-waiting-cost}) requires a larger estimated locality
+benefit before a move becomes worthwhile. In the abrupt and gradual EU--US
+shifts, aware therefore made the same move approximately 20 and 50 seconds
+later, respectively. In oscillating demand, both variants completed five moves
+in every seed, but aware initiated each approximately 30 seconds later.
+The penalty consequently preserved the interruptions while shortening the
+useful residence before the next reversal, which the reactive policy does not
+anticipate. Similarly, both variants completed the flash-crowd round trip,
+with aware departing approximately 10 seconds later and returning 30 seconds
+later (Appendix~\ref{app:stage3-timelines}). These observations explain why
+pricing can increase latency when it postpones moves without eliminating them.
+Charging for interruption alone does not ensure good timing.
+Its benefit is conditional: avoiding short round trips or placing cutovers in
+low-demand intervals can help, whereas delayed adaptation can sacrifice
+locality without avoiding interruption. The experiments do not independently
+vary the half-life or horizon, so they do not isolate each setting's
+contribution to this delay.
+
+Timing also separates average locality gains from tail costs. Proactive aware
+reduced the median of scenario means relative to static placement, yet more of its
+requests exceeded one second (Section~\ref{par:stage3-static-tail}). A policy
+that minimizes cumulative latency can accept a small number of long waits in
+exchange for many faster requests. Applications with strict tail-latency
+requirements may therefore need an explicit constraint on cutover exposure.
+
+\section{Forecast Sensitivity}
+\label{sec:forecast-sensitivity-discussion}
+
+The forecast-sensitivity experiments show that prediction errors can affect
+latency while preserving destinations, or introduce additional moves
+(Section~\ref{subsec:results-forecast-sensitivity}). These effects have different
+implications for placement: a policy needs both a useful estimate of the
+benefit of moving and sufficiently accurate timing to realize that benefit.
+
+Amplitude error had a stronger effect on destination-sequence stability under
+the tested perturbations. Changed sequences occurred only in settings with
+amplitude error, while phase-only runs retained the perfect-forecast sequence
+(Table~\ref{tab:stage3-changed-sequences}). The error model helps explain this
+pattern. Independent amplitude errors across clusters can change their
+relative predicted demand and the estimated locality benefit of relocation.
+In the gradual shift, proactive free made additional reversals. In the short
+burst, proactive aware sometimes selected a round trip that the perfect
+forecast rejected. These outcomes show how forecast error can change which
+moves appear worthwhile, including when interruption is priced.
+
+Phase error shifts the demand trace jointly across
+clusters and can change cutover timing while preserving the destination
+sequence. In the abrupt shift, proactive aware's mean latency increase over
+perfect forecasting was larger at every tested phase-only level than at the
+corresponding amplitude-only level
+(Table~\ref{tab:stage3-forecast-all}). The evidence supports sensitivity to both
+demand magnitude and timing, with different consequences for move selection
+and scheduling.
+
+Rapid demand transitions make scheduling errors consequential. Around an
+abrupt shift, a small timing displacement can leave the object serving from
+the old cluster after demand has moved, or expose requests to cutover when
+the forecast predicted a quieter interval. The abrupt-shift results show
+latency increases with unchanged destination sequences
+(Section~\ref{subsec:results-forecast-sensitivity}).
+A gradual transition spreads the change in locality benefit over time, which
+can make small timing errors less costly. Its amplitude-induced reversals
+show that this tolerance does not prevent errors in move selection.
+
+Short bursts add a limited period in which to recover the cost of relocation.
+A delayed arrival reduces useful residence at the destination, while a return
+cutover can overlap with demand that has already shifted back. Proactive
+free's short-burst results suggest this vulnerability, although their paired
+latency differences remained unresolved
+(Table~\ref{tab:stage3-forecast-all}). The evidence motivates particular
+attention to brief demand changes.
+
+A possible policy extension would
+require the estimated benefit of a move to remain positive across plausible
+forecast variations, especially for short round trips. Scheduling also
+requires an estimate of relocation duration: variation in preparation time
+can shift cutover outside the intended demand interval even with an accurate
+demand forecast. Evaluating demand uncertainty and duration uncertainty
+together would test whether such a policy reduces unnecessary moves while
+retaining useful locality gains.
+
+\section{Cost-Model Limitations}
+\label{sec:cost-model-limitations}
+
+The offline planner's prediction-to-measurement gap shows the consequences of
+using fixed duration estimates and an incomplete request-cost model
+(Section~\ref{subsubsec:oracle-validation}). Measured latency exceeded predicted
+latency by factors of 3.55 in the flash crowd and 2.73 in the longer burst
+(Table~\ref{tab:stage3-oracle-validation}). Replaying actual move starts barely
+changes the predictions, so driver scheduling delay explains little of these
+gaps. Replaying observed fencing and readiness windows accounts for more than
+half of each gap, identifying cutover timing as a substantial source of
+prediction error.
+
+Faster preparation brings the offline planner's return fence forward into
+the burst. Proactive aware fences after the burst ends and achieves lower
+measured latency with the same round trip. A shorter relocation can therefore
+increase request latency when it shifts cutover into a busier period. The
+planner's optimum applies to its predicted costs, and differences between
+predicted and observed timing can change which schedule has the lowest
+measured latency.
+
+The cost model also omits backlog processing after readiness and service
+costs beyond RTT. It charges each request arriving during cutover an
+independent wait until readiness. The single-threaded activation must then
+execute accumulated requests serially and persist state changes before
+releasing responses. Later arrivals can queue behind that backlog. Execution,
+persistence, and placement lookups add service costs, while relocation may
+also delay request processing through shared CPU, network, and storage use.
+These costs are plausible contributors to the remaining prediction error.
+The replay comparisons do not isolate their individual contributions. The
+online policies share the RTT and interruption-cost assumptions and the fixed
+duration estimates, so the model mismatch also matters for their move
+selection and timing. Extending the model to estimate queueing after
+readiness and execution and persistence costs, alongside duration variability,
+would connect the movement price more closely to measured request latency.
+
+\section{Threats to Validity}
+\label{sec:experimental-scope}
+
+Policies use fixed Hetzner relocation estimates in Containernet. These exceed
+the observed mean total duration by about 25\% and mean downtime by about 5\%
+(Section~\ref{subsec:results-placement-policies}). Estimated downtime sets the
+interruption cost used in move selection, while estimated total duration
+determines how early proactive preparation starts. Calibration therefore
+affects both whether a move is worthwhile and when it is scheduled.
+
+Each Containernet emulation places all three clusters and their services on
+one host. The network emulates inter-cluster delay without bandwidth shaping,
+while relocation and request serving share CPU, disk, and network resources.
+Shared contention may inflate cutover costs, whereas unconstrained transfer
+bandwidth may shorten state transfer relative to a deployed WAN. These effects
+can distort Stage~3 latency and policy comparisons. Pairing runs on the same
+VM controls the host used for a comparison but does not remove contention
+that depends on a policy's relocation timing and frequency.
+
+The load generators introduce a further uncertainty in attributing latency
+to placement policies. The Locust recovery lag occurs between gateway
+completion and client return, and most of scenario~09's stationary-object
+slowdown occurs after execution completes at the node
+(Sections~\ref{subsec:system-progress}
+and~\ref{sec:stationary-object-discussion}). These observations locate the
+additional delay in the response path but do not establish a generator
+bottleneck: transport and client handling remain possible contributors.
+If shared client resources limit completion processing, part of the Stage~3
+latency charged to a policy may reflect the measurement harness. The measured
+client experience therefore does not by itself isolate the serving cost of
+relocation.
+
+Fault-injection coverage is also limited by the deployment topology. The
+Docker Compose correctness tests use single-member etcd and single-node
+Garage, so they do not exercise etcd leader changes or Garage quorum and
+read-after-write behaviour under faults. The three-member Hetzner deployment
+was evaluated without injected faults. The safety checks consequently provide
+evidence for the tested authority and recovery boundaries, but do not validate
+single-active service and committed-history recovery through failures within
+the replicated coordination and storage services. These deployment and
+measurement limits motivate the validation work in
+Section~\ref{sec:future-work}.

@@ -1,0 +1,73 @@
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}[x=1cm,y=1cm]
+      \node[diagram service,diagram component,minimum width=36mm]
+        (gateway) at (0,3.4) {Cluster gateway};
+      \node[diagram control,diagram component,minimum width=40mm]
+        (etcd) at (6,3.4) {etcd\\\scriptsize Placements and runtime leases};
+
+      \node[diagram service,diagram component,minimum width=36mm]
+        (router) at (0,0) {Router\\\scriptsize Resolve placement};
+      \node[diagram service,diagram component,minimum width=40mm]
+        (runtime) at (6,0) {Runtime\\\scriptsize Lease-guarded activations};
+      \node[diagram passive,diagram component,minimum width=34mm]
+        (cache) at (-1.8,-3.8) {Placement cache\\\scriptsize Routing hint};
+      \node[diagram passive,diagram component,minimum width=34mm]
+        (connections) at (2,-3.8) {Connection cache\\\scriptsize Remote node channels};
+      \node[diagram control,diagram component,minimum width=40mm]
+        (controller) at (6,-3.8) {Controller\\\scriptsize Demand estimates and policy};
+
+      \node[diagram service,diagram component,minimum width=40mm]
+        (remote) at (2,-6.4) {Owner on another node\\\scriptsize InternalInvoke};
+      \node[diagram store,diagram component,minimum width=40mm]
+        (pg) at (12,0) {PostgreSQL\\\scriptsize Cluster-local write buffer};
+      \node[diagram store,diagram component,minimum width=40mm]
+        (garage) at (12,-3.8) {Garage\\\scriptsize Batches and checkpoints};
+
+      % Request path and placement resolution.
+      \draw[diagram arrow] (gateway) -- (router);
+      \draw[diagram arrow] (router) --
+        node[diagram annotation,above] {local placement} (runtime);
+      \draw[diagram bidirectional] ([xshift=-12mm]router.south) --
+        ([xshift=6mm]cache.north);
+      \draw[diagram arrow] ([xshift=12mm]router.south) --
+        node[diagram annotation,left,pos=.55] {remote\\placement}
+        ([xshift=-8mm]connections.north);
+      \draw[diagram arrow] (connections) -- (remote);
+      \draw[diagram bidirectional] ([xshift=12mm]router.north) -- (1.2,1.9)
+        -- (5,1.9) -- ([xshift=-10mm]etcd.south);
+      \node[diagram annotation,above] at (3,1.9)
+        {cache miss /\\placement transaction};
+      \draw[diagram bidirectional] (runtime) --
+        node[diagram annotation,right] {lease renewal} (etcd);
+
+      % Controller feedback stays inside the node.
+      \draw[diagram async] ([xshift=-7mm]runtime.south) --
+        node[diagram annotation,left,pos=.5] {Request-origin\\observations}
+        ([xshift=-7mm]controller.north);
+      \draw[diagram arrow] ([xshift=7mm]controller.north) --
+        node[diagram annotation,right,pos=.5] {Recommend\\relocation}
+        ([xshift=7mm]runtime.south);
+
+      % Storage paths leave the node directly on the right.
+      \draw[diagram bidirectional] (runtime) --
+        node[diagram annotation,above] {commit / read} (pg);
+      \draw[diagram async] ([yshift=-3mm]runtime.east) -- (9,-0.3)
+        -- (9,-3.8) -- (garage.west);
+      \node[diagram annotation,anchor=west,align=left] at (9.15,-2.3)
+        {background\\upload};
+
+      \begin{scope}[on background layer]
+        \draw[diagram region] (-3.9,-4.9) rectangle (8.6,1.3);
+        \node[diagram title,fill=white] at (-3.65,1.3) {Node};
+      \end{scope}
+    \end{tikzpicture}%
+  }
+  \caption{Node-level request routing and state storage. The router resolves
+  placements through its cache and forwards local calls to the lease-holding
+  runtime or remote calls through cached node connections. The runtime commits
+  to cluster-local PostgreSQL and uploads to Garage asynchronously. The controller
+  receives request-origin observations and passes relocation recommendations to the runtime.}
+  \label{fig:node-architecture}
+\end{figure}

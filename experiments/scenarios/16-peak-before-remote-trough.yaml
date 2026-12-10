@@ -1,0 +1,17 @@
+version: 1
+name: peak-before-remote-trough
+description: US demand starts high, briefly falls to a trough, then recovers; tests whether an aware forecast defers the same EU-to-US move past the opening peak.
+duration: 6m
+workloads:
+  - name: benchmark-16
+    object: {kind: benchmark, id: 16, placement_hint: eu}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu: [{at: 0s, rps: 0}]
+      us:
+        - {at: 0s, rps: 60}
+        - {at: 30s, rps: 2}
+        - {at: 60s, rps: 60}
+      ap: [{at: 0s, rps: 0}]

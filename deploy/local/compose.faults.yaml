@@ -1,0 +1,22 @@
+services:
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    restart: unless-stopped
+    command: ["-host", "0.0.0.0", "-config", "/config/toxiproxy.json"]
+    volumes:
+      - ./faults/toxiproxy.json:/config/toxiproxy.json:ro
+    ports:
+      - "8474:8474"
+
+  node-eu-1:
+    depends_on: {toxiproxy: {condition: service_started}}
+  node-eu-2:
+    depends_on: {toxiproxy: {condition: service_started}}
+  node-us-1:
+    depends_on: {toxiproxy: {condition: service_started}}
+  node-us-2:
+    depends_on: {toxiproxy: {condition: service_started}}
+  node-ap-1:
+    depends_on: {toxiproxy: {condition: service_started}}
+  node-ap-2:
+    depends_on: {toxiproxy: {condition: service_started}}

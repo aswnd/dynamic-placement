@@ -1,0 +1,40 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.25cm,y=1cm]
+    \draw[diagram arrow] (0,0.8) -- (9.5,0.8) node[right, font=\scriptsize] {time};
+
+    \node[anchor=east, font=\small\bfseries] at (0,0) {Source};
+    \filldraw[draw=diagramline, fill=diagramblue] (0,0.3) rectangle (2.1,-0.3);
+    \filldraw[draw=diagramline, fill=diagramorange] (2.1,0.3) rectangle (3.5,-0.3);
+    \filldraw[draw=diagramline, fill=diagramred] (3.5,0.3) rectangle (5.2,-0.3);
+    \node[sequence label] at (1.05,0) {serving};
+    \node[sequence label] at (2.8,0) {drain};
+    \node[sequence label, text width=1.9cm] at (4.35,0) {seal +\\final state};
+
+    \node[anchor=east, font=\small\bfseries] at (0,-1.5) {Authority};
+    \filldraw[draw=diagramline, fill=diagramblue] (0,-1.2) rectangle (5.2,-1.8);
+    \filldraw[draw=diagramline, fill=white] (5.2,-1.2) rectangle (6.2,-1.8);
+    \filldraw[draw=diagramline, fill=diagramgreen] (6.2,-1.2) rectangle (9.2,-1.8);
+    \node[sequence label] at (2.6,-1.5) {source epoch $E$};
+    \node[sequence label] at (5.7,-1.5) {none};
+    \node[sequence label] at (7.7,-1.5) {target epoch $E+1$};
+
+    \node[anchor=east, font=\small\bfseries] at (0,-3) {Target};
+    \filldraw[draw=diagramline, fill=diagramorange] (5.2,-2.7) rectangle (6.2,-3.3);
+    \filldraw[draw=diagramline, fill=diagramorange] (6.2,-2.7) rectangle (7.4,-3.3);
+    \filldraw[draw=diagramline, fill=diagramgreen] (7.4,-2.7) rectangle (9.2,-3.3);
+    \node[sequence label] at (5.7,-3) {transfer};
+    \node[sequence label] at (6.8,-3) {construct};
+    \node[sequence label] at (8.3,-3) {serving};
+
+    \draw[densely dashed, diagramline] (2.1,0.55) -- (2.1,-4.2);
+    \draw[densely dashed, diagramline] (7.4,-2.45) -- (7.4,-4.2);
+    \draw[decorate, decoration={brace, mirror, amplitude=5pt}, red!65!black, thick]
+      (2.1,-4) -- (7.4,-4)
+      node[midway, below=9pt, font=\small\bfseries, text=red!65!black] {application-visible interruption};
+  \end{tikzpicture}
+  \caption[Single-active relocation interruption.]{Why exclusive single-active relocation causes an interruption. The
+  source stops admitting work before final state and authority can move, and the
+  target serves only after constructing the successor activation.}
+  \label{fig:single-active-interruption}
+\end{figure}

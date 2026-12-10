@@ -1,0 +1,8 @@
+version: 1
+
+# Measured load-generator-to-node RTTs used by the Go placement policy.
+# Source: prototype/node/placementpolicy/distances.go
+rtt_ms:
+  eu: {eu: 0.432, us: 106.497, ap: 172.898}
+  us: {eu: 106.438, us: 0.374, ap: 218.005}
+  ap: {eu: 172.734, us: 223.107, ap: 0.384}

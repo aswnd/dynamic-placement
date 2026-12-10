@@ -1,0 +1,887 @@
+\label{sec:design}
+
+This chapter introduces the system components, defines the requirements and assumptions, then develops the architecture, ownership protocol, and placement policies and describes their implementation in the prototype. It explains how ownership and persistence constrain service continuity, and how placement can repay the cost of transferring authority.
+
+\section{System Architecture}
+
+Requests enter through the global routing layer and are routed to a cluster, where nodes locate and execute the target object. Figure~\ref{fig:complete-architecture} shows how the components provide request routing, coordination, and durable state storage.
+
+\begin{itemize}
+  \item \textbf{Global routing layer:} The global routing layer routes each client request to the closest healthy cluster. The cloud environment provides this routing, which lies outside the system's control.
+  \item \textbf{Cluster gateway:} Each cluster's gateway selects a healthy node. Its cluster supplies the request-origin signal used by the placement policy. The thesis implementation uses Traefik for this gateway.
+  \item \textbf{Nodes:} Each node contains a router and a runtime. The router uses a placement protocol and cache to assign unassigned objects to a suitable runtime and forward requests to the assigned runtime. Its cache may be stale. The runtime receives requests for its object activations and holds a lease.
+  \item \textbf{Write buffer:} Cluster-local PostgreSQL stores ordered mutation frames before response release and retains them for asynchronous global upload. It provides atomic durable commits and serialized conditional epoch and frame updates.
+  \item \textbf{Control plane:} Global etcd stores lease-bound runtime registrations and object placements, along with persistent object and epoch records. A placement identifies the runtime and epoch.
+  \item \textbf{Object Storage:} Global Garage stores immutable mutation batches and materialized checkpoints uploaded asynchronously. Reconstruction combines this stored prefix with the outstanding suffix in the cluster-local write buffer. Garage is used because it is open source and supports global deployment.
+\end{itemize}
+All nodes share an overlay network for direct communication, including across clusters. They also require connectivity to etcd, Garage, and the cluster-local write buffer. During recovery, a node may need to read the former owner's write buffer across clusters. Network partitions can temporarily interrupt this connectivity.
+\input{diagrams/complete-architecture}
+
+\subsection{Cluster-Local Write Buffer vs. Global Object Storage}
+
+The cluster-local write buffer must make frequent small updates durable with
+low latency. An object's changes commit here before its response is released,
+so another node can recover them after the serving node fails. PostgreSQL
+provides atomic durable commits and retains the ordered mutation frames until
+they have been uploaded to global storage. Keeping this persistence within the
+cluster avoids a WAN round trip on the normal response path.
+
+Global object storage must retain large amounts of history and make that
+history available to every cluster. Its higher per-write latency makes larger,
+batched writes more efficient than uploading each small mutation
+separately~\cite{noauthor_zero-latency_2024}. Upload workers therefore combine
+committed frames into immutable Garage objects and upload them asynchronously.
+Garage replicates these objects across clusters, and checkpoints bound the
+amount of history that recovery must replay. PostgreSQL retains the suffix
+that has yet to reach Garage. Recovery combines this suffix with the uploaded
+history, while normal requests wait only for cluster-local persistence.
+
+\section{Requirements and Assumptions}
+
+The design aims to combine low-latency cluster-local execution with strong single-active semantics as demand moves between regions. Performance goals guide the request path and placement decisions, while safety requirements govern serving authority and the committed object history.
+
+\subsection{Performance Goals}
+
+\begin{enumerate}
+  \item \textbf{Intra-cluster request path.} For an already active object with a cached placement, normal request execution and persistence should remain within the owning cluster. Reads use the activation's resident state, and updates become durable in cluster-local PostgreSQL before response release. Cross-cluster replication and global-storage writes should proceed asynchronously, keeping WAN round trips for persistence off the request's critical path. This goal addresses the per-operation storage access and replica-update costs discussed in Section~\ref{subsec:state-location} and motivates the separation between cluster-local durability and global storage.
+  \item \textbf{Placement near demand.} The system should move an object's execution and co-located state toward the clusters receiving its requests, reducing the WAN forwarding required to reach the owner. Placement decisions should account for the cost of transferring state and the service interruption during handover, so that the expected latency savings justify relocation.
+\end{enumerate}
+
+\subsection{Safety Requirements}
+\label{subsec:system-safety}
+
+\begin{enumerate}
+  \item \textbf{Exclusive Serving.}\label{req:exclusive-serving} An object has at most one activation authorized to produce new observable results, including reads. An expired activation may finish private computation, but it must not expose an unauthorized result or fork the canonical state history. Serving authority follows the current placement and runtime lease, even when requests arrive through stale routes or another node retains a copy of the state.
+  \item \textbf{Durable Linearizable History.} Observable results for each object must form a single linear history that respects real-time order. Each result, including a read result, must reflect the state at its preceding point in that history. Recovery and relocation must continue the same canonical committed prefix without gaps or forks. This includes committed operations whose responses were not observed. A successor must reconstruct that prefix before serving.
+  \item \textbf{Durable Responses.} An operation's changes must commit to the cluster-local write buffer before its result is released. A call may commit even if its response is never observed. A response may arrive after fencing if it reports a result from the authorized, durable prefix. Delivery does not need to occur during the lease.
+\end{enumerate}
+
+\subsection{Operating Assumptions}
+\label{subsec:failure-domains}
+
+\begin{enumerate}
+  \item \textbf{Request routing.} The global routing layer and cluster gateways must remain available. The global routing layer selects a healthy cluster, and its cluster gateway selects a healthy node.
+  \item \textbf{Routing cache staleness.} The system must preserve exclusive serving even when routing caches are arbitrarily stale and the source node remains reachable after relocation. Relocation must remain safe while routers update their cached placements independently.
+  \item \textbf{Placement cost model.} For ordinary execution at comparable load, queueing, object processing, and cluster-local persistence costs must remain sufficiently similar across clusters for the placement model to attribute latency differences to the activation's location.
+  \item \textbf{Process and network failures.} The system must preserve safety under crashes and pauses of non-Byzantine processes, arbitrary message delays or loss, and network partitions that isolate nodes or the control plane. Lease-based serving must satisfy the timing requirements below even when failure detection is delayed.
+  \item \textbf{Lease timing.}\label{ass:lease-timing} The runtime must measure lease validity from the start of its lease request, account for elapsed time across pauses, and apply a safety margin that ensures its local serving authority ends before the lease can expire at the authority. Clock-rate differences and uncertainty in the returned lease duration must remain within the bounds covered by this margin.
+  \item \textbf{Handler effects.} Object handlers must access state through the supplied storage interface and expose effects and results exclusively through the runtime. Mutations must remain private until the runtime persists them, and response release must remain under runtime control.
+  \item \textbf{Data durability.} Persistent storage is assumed to retain acknowledged data across failures.
+  \item \textbf{Object storage read-after-write consistency.}\label{ass:garage-consistency} Global object storage must provide read-after-write consistency so that successful reads after an acknowledged upload observe the immutable checkpoints, mutation batches, and discovery metadata. Recovery must validate the continuity of the committed history and wait or fail when the required data is unavailable.
+  \item \textbf{Trust and security.} All system components must be trusted to follow the ownership, execution, and persistence protocols.
+\end{enumerate}
+
+\section{State and Execution Model}
+
+The architecture connects global placement coordination with cluster-local object execution and persistence. The control plane records which runtime owns each object and tracks its epochs. Within each node, the router directs requests to the assigned runtime, which manages activations, serializes execution, and persists state changes. The following subsections describe the coordination records and the node structure that implement these responsibilities.
+
+\subsection{Object State History}
+\label{subsec:object-state-history}
+
+An object's durable history spans a succession of assignment epochs. Within
+each epoch $E$, committed mutation frames have consecutive sequence numbers
+$1,2,\ldots$. A frame contains a nonempty batch of state changes, so the pair
+$(E,s)$ identifies its position in the object's history. Read-only calls and
+other calls without state changes leave the sequence unchanged. Sequence zero
+denotes the state from which an epoch begins. For the first assignment, this
+state is empty. For a successor, it contains the complete recovered state of
+the source epoch.
+
+Sealing an epoch fixes its final sequence $F$. The successor carries the state
+through $(E,F)$ into its own sequence-zero baseline, then numbers its new
+mutation frames from one. For example, if epoch $E$ ends after three frames,
+the state at $(E,3)$ becomes the initial state at $(E+1,0)$, as illustrated in
+Figure~\ref{fig:object-state-history}. The first batch of
+changes in the successor, including any changes made during initialization,
+receives sequence one. Thus sequence numbering restarts at an assignment
+boundary while the object's values continue across it. A replacement activation
+within the same epoch restores the committed sequence and continues from its
+next number. If an intervening assignment is abandoned before becoming active,
+the successor inherits the history of the latest activated epoch.
+
+Cluster-local PostgreSQL durably records new frames, and asynchronous upload extends
+the contiguous history available in Garage. A checkpoint stores the materialized
+values at an epoch and sequence boundary. Recovery starts from those values and
+applies the subsequent frames in order, combining Garage's uploaded history
+with any remaining cluster-local PostgreSQL suffix. Completing the sealed source
+history in Garage preserves the state from which the next epoch begins.
+
+\input{diagrams/object-state-history}
+
+\subsection{Control-Plane State}
+
+The control plane uses lease-bound runtime and placement records alongside persistent object and epoch records. Their roles are described below. The concrete Go layouts appear in Appendix~\ref{app:control-plane-records}. Table~\ref{tab:ownership-terms} distinguishes the identities and lifecycle
+states used below. 
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Ownership and activation terminology.}
+  \label{tab:ownership-terms}
+  \begin{tabularx}{\textwidth}{@{}p{0.25\textwidth}X@{}}
+    \toprule
+    Term & Meaning\\
+    \midrule
+    Runtime incarnation & One runtime lifetime under a particular lease. Its
+      placements share that lease.\\
+    Object epoch & One assignment of an object to a runtime incarnation.
+      Reassignment advances the epoch.\\
+    Activation generation & One activation attempt within an object epoch.
+      A higher generation fences PostgreSQL appends from a replaced activation
+      without changing the placement.\\
+    \textsc{Active} epoch & An epoch whose recovery has passed the conditional
+      control-plane activation step. Local initialization and readiness may
+      still be pending.\\
+    Ready activation & An activation that has restored state, initialized
+      object code, persisted initialization changes, and published readiness
+      under its current placement and lease.\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Runtime record:} A runtime creates its registration in etcd when it acquires a lease. A \emph{runtime incarnation} is one continuous period of runtime operation under that particular lease. After losing the lease, the runtime stops the current incarnation before starting a new one with a new lease. Routers use the registration to find eligible runtimes when assigning an object, and the placement-disabled flag indicates whether the runtime can receive new assignments. The record identifies the runtime by its address and cluster and is removed when its lease expires.
+  \item \textbf{Placement record:} A placement identifies the runtime and cluster serving an object, along with the object's epoch and an optional draining status. Node routers create a placement when none exists, then read and cache it. The placement shares the runtime record's lease, so etcd removes it when the runtime incarnation loses that lease.
+  \item \textbf{Object record:} The object index record stores the current epoch and the latest \emph{activated} epoch. The latter identifies the most recent epoch with an established object history and supports recovery.
+  \item \textbf{Object epoch record:} Every new assignment receives a higher epoch number, and an old epoch is never reopened. The persistent record identifies the assigned runtime and lease, its cluster, the recovery source, and the epoch's lifecycle state. Once the epoch is complete, the record also stores its final sequence. A new epoch remains recovering until the recovery epoch is done, the target has reconstructed the source's committed state and has a matching live placement and lease. It then becomes active, although activation initialization and readiness must still finish before it can serve requests.
+
+\input{diagrams/object-epoch-lifecycle}
+
+  An \textsc{active} epoch may contain committed changes that have not yet been certified as complete in Garage. During handover or recovery, PostgreSQL seals the epoch and fixes its final sequence $F$. Every frame through $F$ must be available in Garage before etcd can mark the epoch \textsc{done}$(F)$. This transition requires the appropriate live target assignment and either handover by the old owner or confirmation from etcd that the old owner's lease is no longer live. The \textsc{done} state records the immutable final sequence and allows later recovery without access to the old cluster-local PostgreSQL. An epoch that never became \textsc{active} may be marked \textsc{abandoned} when superseded. Because it contributes no committed source history, recovery instead uses the latest activated epoch. Sealing and upload may finish before the conditional \textsc{done} update, so an \textsc{active} record alone does not show whether those steps are complete. Figure~\ref{fig:object-epoch-lifecycle} shows these lifecycle paths.
+\end{itemize}
+
+\subsection{Node}
+
+Each node combines a router, a runtime, and a placement controller. The router resolves object placement and forwards requests. The runtime owns and executes object activations. The controller tracks request origins and asks the runtime to relocate objects when the selected policy recommends a move.
+
+\input{diagrams/node-architecture}
+
+\subsubsection{Router}
+
+The router resolves global object names and forwards calls to the assigned
+runtime over the inter-node overlay. It caches placements. The receiving
+runtime validates authority.
+
+\subsubsection{Controller}
+\label{subsec:placement-controller}
+\label{subsec:placement-control-loop}
+
+The controller runs with the lease-holding runtime incarnation and tracks demand
+for its resident objects. After successfully enqueuing a request, the runtime
+provides an observation containing the object identity, epoch, and original
+ingress cluster. The controller maintains demand estimates and periodically
+evaluates the selected placement policy. A recommendation identifies the object,
+its epoch, the destination cluster, and the time to begin relocation.
+
+The controller tracks demand locally and asynchronously uploads advisory snapshots so a
+successor can restore recent history. Dropped observations or delayed snapshots
+affect placement decisions without changing object state or authority.
+
+The control loop has four stages: collect request observations, update and
+persist demand estimates, evaluate the selected policy, and attempt any
+recommended relocation.
+\begin{enumerate}
+  \item \textbf{Observe requests.} The runtime offers a demand observation containing the original ingress cluster when a request is successfully enqueued. Observation is nonblocking and may be dropped under overload.
+  \item \textbf{Maintain demand history.} The controller updates decaying ingress weights and restores compatible history from Garage after an ownership change. Periodic asynchronous snapshots preserve this advisory history without adding persistence to the request path. Placement evaluation waits for successful history loading. Snapshot and queue handling are detailed in Appendix~\ref{app:controller-bookkeeping}.
+  \item \textbf{Evaluate placement.} Every 10 seconds, the controller evaluates the selected policy for observed objects whose demand state has loaded successfully. Candidate clusters $C$ come from a configured list of clusters. A configured ingress-to-cluster RTT matrix estimates access cost. A listed candidate does not imply that a runtime is currently available there. For object $o$ in epoch $e$ at evaluation time $t$, with current cluster $c_o(t)$ and next nominal control-loop tick $t_{\mathrm{next}}$, the policy output has the form
+    \begin{equation}
+      \pi(o,e,t)\in\{\operatorname{noop}\}\cup
+      \{(c',t_s)\mid c'\in C\setminus\{c_o(t)\},t\leq t_s<t_{\mathrm{next}}\}.
+    \end{equation}
+    A no-op preserves the current placement and produces no relocation request. Otherwise, the policy recommends a different cluster for the object and epoch, with either an immediate start ($t_s=t$) or a scheduled start before the next tick.
+  \item \textbf{Attempt relocation.} Before acting, the incarnation checks that the activation remains resident in the recommended epoch and is neither draining nor relocating. A relocation already in progress blocks repeated moves. The relocation mechanism checks target availability and reserves the object against competing moves, then follows the same protocol as a manual move. After a remote cutover, the successor restores demand history on its first observation.
+\end{enumerate}
+
+\subsubsection{Runtime}
+
+Each runtime supervises one runtime incarnation that holds an etcd lease. A new incarnation first acquires its lease and creates its runtime record.
+
+Runtime lease deadlines must expire locally before etcd authority can expire.
+The local deadline is $t_{\mathrm{local}} = t_{\mathrm{request}} +
+\mathrm{TTL} - \epsilon$, where $t_{\mathrm{request}}$ is sampled before
+the grant or renewal request, $\mathrm{TTL}$ is the returned remaining lease
+time, and $\epsilon$ covers clock-rate and lease-timing uncertainty
+according to Assumption~\ref{ass:lease-timing}.
+Communication delay can therefore shorten local authority but cannot extend it.
+Runtime registrations and placements share the runtime's lease. Renewal must
+start early enough to preserve continuity. On expiry or confirmed lease loss,
+the incarnation fences admissions and result release and stops before a replacement
+incarnation starts. Concrete timing choices appear in
+Appendix~\ref{sec:prototype-implementation}.
+
+\label{par:lease-continuity}
+While a runtime continuously holds its lease, the control plane may add
+placements but cannot remove or reassign existing ones without that runtime
+initiating handover. The owner must fence new admissions, drain admitted
+execution and persistence, and seal the epoch before reassignment. Otherwise,
+reassignment requires authoritative absence of the runtime's lease.
+This rule deliberately makes admitted placements stable for the duration of
+the runtime's uninterrupted lease, up to a handover initiated by that runtime.
+The runtime can therefore validate requests against its local ownership state
+and lease guard without querying the control plane on every request. A single
+runtime lease provides this ownership guarantee for all of its objects,
+avoiding the coordination overhead of a separate lease for each object.
+
+An activation holds resident state and runs user handlers through the supplied
+storage interface. Startup or persistence failure can stop an activation while
+its runtime lease and placement remain valid. A later request can replace it
+within the same epoch (Section~\ref{par:activation-replacement}).
+
+The input and output workers serialize execution, persistence, and response
+release. The upload worker transfers committed batches to Garage.
+\input{diagrams/internal-node-runtime}
+The checkpoint worker materializes checkpoints from Garage's contiguous history
+to bound replay. It excludes the PostgreSQL-only suffix and stops with the
+activation. Timing and history thresholds appear in
+Appendix~\ref{sec:prototype-implementation}.
+
+\subsection{Application Object Interface}
+\label{subsec:application-object-interface}
+
+Application developers supply their own object code by implementing the Go
+interface in Listing~\ref{lst:object-interface}. In the prototype, they register
+a factory under an object-kind name in the node's factory map and compile the
+implementation into the node executable. Every node that may host that kind
+needs the corresponding implementation. The factory creates an instance for
+the object's kind and ID when its activation starts.
+
+The runtime restores committed state before calling \texttt{Init} and persists
+any initialization changes before publishing readiness. For each invocation,
+\texttt{Handle} receives the method name and payload and returns response bytes
+or an error. Both methods access object state through \texttt{Storage}. The
+runtime records \texttt{Put} and \texttt{Delete} changes, orders their
+persistence, and releases the response after the required commits. Object code
+follows the handler-effects assumption in Section~\ref{subsec:failure-domains}.
+
+\begin{lstlisting}[language=Go, caption={Object Interface}, label={lst:object-interface}]
+  type ObjectImpl interface {
+    Init(ctx context.Context, storage Storage) error
+    Handle(
+      ctx context.Context,
+      storage Storage,
+      method string,
+      payload []byte,
+    ) ([]byte, error)
+  }
+
+  type Factory func(kind string, id uint64) ObjectImpl
+
+  type Storage interface {
+    Get(key string) (value []byte, ok bool)
+    GetPrefix(prefix string) map[string][]byte
+    Put(key string, value []byte)
+    Delete(key string)
+  }
+\end{lstlisting}
+
+\section{Request Execution}
+
+A request passes through routing, ownership validation, serial execution, and
+durable response release. The router resolves the object's placement, and the
+receiving runtime checks its authority before admitting the call. The activation
+then orders execution and persistence so that each response reflects committed
+state. The following subsections trace this path from the cluster gateway to
+response release and explain how background upload extends durability to Garage.
+
+\subsection{Routing and Request Path}
+
+Clients address objects by their global names. The cluster gateway sends each call to a node's public gRPC \texttt{Invoke} method, which validates the object kind, method, and optional cluster hint. The hint affects only the object's first placement.
+
+The router uses a cached placement when available. On a cache miss, the router reads the object and placement records from etcd. It reuses a live placement, while a draining placement causes lookup to wait for a change. For a new object, the router selects an eligible runtime in the hinted cluster, or in the ingress cluster when no hint is provided, and falls back to the closest eligible cluster if needed. After an earlier owner's lease is lost, it prefers that owner's cluster to shorten recovery by keeping access to the source epoch's cluster-local PostgreSQL database local. Recovery reads committed changes that have yet to reach Garage from this database, so local access reduces the latency of retrieving this state. A conditional etcd transaction creates the object record if necessary, a \textsc{recovering} epoch, and a placement bound to the selected runtime's lease. The transaction compares placement absence, object and epoch revisions, and the runtime registration and lease. If a comparison fails, the router repeats the lookup. Placement resolution is lazy, so objects are reassigned when they receive traffic instead of all at once after a runtime failure.
+
+The router forwards the resolved placement and preserves the original ingress cluster as a demand signal. The destination validates the placement against its runtime identity, epoch, recovery source, and unexpired local lease. An existing activation also requires it to match the placement under which it was admitted. The owner checks the forwarded placement before admitting the request.
+
+The runtime creates or joins lazy activation startup and waits until the activation is ready before enqueuing the call in the object's mailbox. A call canceled before execution is skipped, since admission alone does not mean execution has begun.
+
+A definite rejection before execution allows the router to discard the stale placement and retry. The lookup and retry add latency, and retrying is safe because the rejected attempt has not begun execution. The distinction between rejection and an uncertain execution outcome is therefore part of the request contract. Concrete status-code handling appears in Appendix~\ref{app:routing-details}.
+
+The router does not automatically retry timeouts, uncertain forwarded RPC outcomes, or post-execution failures. Applications implement retry deduplication through durable operation identifiers in object code.
+\input{diagrams/normal-routing-sequence}
+
+\subsection{Activation Execution and Durability}
+\label{subsec:activation-execution}
+
+Activation startup is lazy. It establishes the assigned epoch, opens its cluster-local PostgreSQL row with a new activation generation, restores committed values, and runs object initialization. Any mutations made during initialization are persisted before the activation publishes readiness tied to its lease. Requests wait for startup to finish before admission. Lazy startup avoids keeping unused object activations in memory.
+
+For each queued request, the input worker checks the local lease guard and
+caller cancellation before invoking the handler, then checks the guard again
+after the handler returns. If authority has expired, it discards the result
+and stops the activation. Otherwise, it queues the changes and result for the
+output worker. The output worker checks the lease guard before persistence.
+It commits each nonempty batch to cluster-local PostgreSQL before
+releasing the result. Once execution has begun, persistence runs under the
+activation's context and continues if the caller cancels. Mutations made by a
+handler that returns an error are also persisted, keeping durable state
+consistent with the activation's in-memory changes. No-op calls, including
+reads, pass through the same output queue and wait behind earlier writes.
+
+Retryable append errors cause the same frame to be retried, with a fresh lease
+check on each attempt. If persistence terminates with an error, the activation
+stops and all pending calls fail with an ambiguous outcome because they may
+have executed. Once its workers have terminated, a later invocation creates
+a fresh activation that restores committed state before serving requests.
+Each append requires the current
+activation generation, an unsealed epoch, and the next sequence number.
+Identical retries are accepted. Gaps and conflicting frames are rejected.
+
+Committed changes are uploaded asynchronously to Garage, keeping global-storage
+latency off the normal response path. The resulting upload backlog is deferred
+work: it must be completed during handover or recovered after failure. Batching
+therefore affects interruption and recovery even though responses do not wait
+for it. Concrete thresholds appear in
+Appendix~\ref{sec:prototype-implementation}.
+
+When restarting an activation, the runtime combines a Garage checkpoint, or an empty epoch 1 at sequence zero, with later Garage frames and committed local PostgreSQL frames. Replay detects gaps and conflicts, while missing uploads remain as a background backlog.
+
+\section{Safety Argument}\label{subsec:request-safety}
+
+\paragraph{Single-active serving.}
+Under the stated operating assumptions, \emph{serving authority never
+overlaps}: for each object, at most one activation is authorized to produce
+new observable results, including reads. Private computation and delivery of
+previously authorized responses may overlap across activations, as permitted
+by Requirement~\ref{req:exclusive-serving}. The argument has three cases:
+
+\begin{enumerate}
+  \item \textbf{Normal execution.} Conditional placement creation selects one
+    runtime and epoch. Lease continuity preserves that assignment, while
+    placement validation and direct local lease checks reject stale routes
+    and expired authority. Within an epoch, worker termination precedes
+    activation replacement, and generation fencing rejects stale appends.
+  \item \textbf{Voluntary handover.} The source fences new admissions, drains
+    admitted execution and persistence, and seals its epoch before conditional
+    reassignment. The successor reconstructs the sealed prefix and validates
+    its own placement and lease before serving.
+  \item \textbf{Lease-loss recovery.} The old owner's local deadline precedes
+    authoritative lease expiry. Direct worker checks prevent authorization of
+    new results after that deadline. Reassignment requires no current lease for the placement record. Before serving, the successor seals the source epoch and restores
+    its complete committed prefix. An in-flight append either precedes the
+    seal and enters that prefix or follows it and is rejected. Delayed private
+    computation cannot authorize a new result.
+\end{enumerate}
+
+\subsection{Lease Checks and Database Fencing After a Pause}
+The runtime enforces observable safety through two complementary mechanisms.
+
+\paragraph{Local lease checks protect results.}
+Each activation receives the incarnation's \texttt{checkFenced} callback in
+addition to its cancellation context. The callback compares the current local
+time with the incarnation's current lease deadline and synchronously fences
+it on expiry. Renewals update this shared deadline. A fenced incarnation
+cannot regain authority. The guard checks in
+Section~\ref{subsec:activation-execution}, together with the admission check,
+enforce this deadline directly in the request path.
+
+A handler that resumes after expiry may finish private computation. Its
+post-execution check rejects the result and stops the activation before those
+mutations enter the persistence queue. A result already queued for output
+must pass the output worker's checks as well. Under the handler-effects
+assumption, rejected computation has no independent externally observable
+effect. The same checks protect read results. A pause after a successful
+guard check may delay persistence or response delivery. Database fencing
+orders any in-flight append against recovery's source seal.
+
+\paragraph{Database fencing protects history.}
+A local check cannot revoke an append already in flight, nor make a deadline
+check atomic with a remote commit. PostgreSQL therefore checks the object
+epoch's sealed state and authorized activation generation in the same
+transaction that appends a frame. Recovery seals the source epoch before
+reconstructing its final prefix and allowing the successor to serve.
+PostgreSQL serializes this seal with appends: an append that commits before
+the seal belongs to the recovered prefix, even if its response is suppressed.
+An append ordered after the seal is rejected. The generation check similarly
+rejects stale appends after a same-epoch activation replacement. Thus a late
+append cannot extend a history that the successor has already finalized.
+This database boundary also covers writes whose cancellation arrives after
+commit. A committed operation whose response is rejected
+has an uncertain client outcome, but remains part of the canonical history.
+
+\paragraph{Adversarial pause schedule.}
+Suppose a request passes admission, then the process pauses until its lease
+expires and another runtime is assigned. If the input worker resumes before
+the renewal goroutine, its own lease check rejects the queued request. If the
+pause instead occurs after the pre-execution check, the handler may run, but
+the post-execution check discards its result. If execution completed before
+the pause and its result waits in the output queue, the output worker detects
+expiry itself. An append already in flight is ordered against the source seal
+as described above.
+
+Deterministic worker tests exercise expiry while a request is queued, during
+read and write handlers, and while read and write results await output, with
+no renewal goroutine running.
+
+\subsection{Same-Epoch Activation Replacement}\label{par:activation-replacement}
+An activation can be replaced within the same object epoch while its placement
+remains assigned to the runtime. To preserve exclusive serving, the runtime
+retains the existing activation until startup has failed or all of its workers
+have exited. Creation and removal use the same mutex, and removal verifies the
+activation generation. Together, these checks ensure that the replacement starts
+after the previous activation has stopped executing requests and producing
+responses.
+
+The replacement receives a higher generation and restores durable state.
+PostgreSQL registers this generation while holding the epoch-row lock.
+Subsequent appends from an older generation are rejected, preserving the
+recovered history.
+
+\subsection{Stale Routing and Ordered History}
+
+The normal-execution case applies even to arbitrarily stale routes:
+forwarding selects a destination, whose lease and admitted-placement checks
+determine authority (Figure~\ref{fig:stale-router-sequence}).
+\input{diagrams/stale-router-sequence}
+
+Serial handlers and ordered response release establish one operation order
+respecting real-time precedence. Reads wait for preceding writes to commit.
+Conditional sequential appends prevent gaps or conflicting retries. Handler
+errors, cancellation, and lost responses leave committed changes in this same
+history. Recovery and handover preserve it by restoring the sealed prefix.
+
+Table~\ref{tab:safety-enforcement} lists the enforcement points for each
+safety invariant.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Safety invariants and their enforcement points.}
+  \label{tab:safety-enforcement}
+  \begin{tabularx}{\textwidth}{@{}p{0.28\textwidth}X@{}}
+    \toprule
+    Invariant & Enforcement point\\
+    \midrule
+    Exclusive serving, including reads &
+      Direct lease checks before execution and persistence. Local
+      deadlines use the stated clock bounds.\\
+    & The runtime compares each request's placement with its admitted placement.\\
+    & Database fencing rejects stale appends.\\
+    \addlinespace
+    No overlapping same-epoch activations &
+      Activation-map removal follows worker termination.\\
+    & PostgreSQL's generation check rejects outstanding stale appends.\\
+    \addlinespace
+    Lease continuity and safe handover &
+      Runtime-initiated handover fences admissions, drains execution and
+      persistence, and seals the epoch before reassignment.\\
+    & Reassignment after lease loss requires authoritative lease absence.\\
+    & Conditional placement changes validate the source and target records.\\
+    \addlinespace
+    Durable, linearizable history & Serial execution orders operations.\\
+    & Conditional appends enforce consecutive frame sequences.\\
+    & Sealing fixes the source epoch's final sequence.\\
+    & A successor replays the contiguous history before becoming ready.\\
+    \addlinespace
+    Durable responses & The output worker persists changes before response release.\\
+    & Reads wait for preceding writes to commit.\\
+    & Failed persistence stops later results.\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Failure Recovery}
+
+Failure recovery transfers an object's serving authority after the previous
+runtime loses its lease. The successor establishes the final committed source
+history, reconstructs that state, and validates its own authority before
+serving. Recovery also handles failures during an unfinished handover.
+
+\subsection{Recovery Procedure}
+
+When a runtime crashes, it stops serving. A partitioned runtime that cannot
+renew its lease detects its expired local deadline in the renewal loop or
+on the next worker lease check, and fences itself before accepting further
+results.
+Once etcd confirms lease expiry, it removes the runtime registration and
+placements. A later lookup then conditionally assigns a higher
+\textsc{recovering} epoch. Placement prefers the source cluster when possible,
+keeping any remaining cluster-local PostgreSQL suffix nearby. The successor starts
+recovery on the first call, and concurrent callers join that startup.
+
+If an earlier recovering target never became \textsc{active}, the next
+assignment marks its epoch \textsc{abandoned}. Recovery then starts from the
+latest \emph{activated} epoch, which may be older. After preparing an unsealed
+target PostgreSQL epoch with no authorized activation generation, the
+successor proceeds as follows:
+
+\begin{enumerate}
+  \item \textbf{Establish the final source history.} The successor reads the
+    source's persistent epoch record and verifies its cluster. An
+    \textsc{active} source is sealed in its cluster-local PostgreSQL to fix the
+    final sequence $F$ and prevent later appends. A source already marked
+    \textsc{done} records $F$ and is complete in Garage. A first assignment
+    has no source and starts from an empty state.
+  \item \textbf{Reconstruct and complete the durable prefix.} For an active
+    source, the successor finds Garage's contiguous uploaded head, then reads
+    the checkpoint and frames from Garage together with the source PostgreSQL
+    suffix through $F$. It materializes the contiguous history, rejecting gaps
+    or conflicts, and uploads any missing suffix to Garage. Only then does it
+    mark the source \textsc{done}$(F)$. This conditional update checks the
+    current recovering target and lease and confirms that the source owner's
+    lease is absent. A source already marked \textsc{done} can be reconstructed
+    from Garage alone.
+  \item \textbf{Activate the target and publish readiness.} After reconstructing
+    the source state, or selecting an empty initial state, the successor
+    conditionally marks the target epoch \textsc{active}. This update rechecks
+    the object, placement, target lease, and completed source when one exists.
+    The target then opens its PostgreSQL epoch under a new activation
+    generation and restores the recovered values as its sequence-zero
+    baseline (Section~\ref{subsec:object-state-history}). It initializes the object code and persists any initialization
+    changes before publishing lease-bound readiness. Waiting requests execute
+    only after readiness is published.
+\end{enumerate}
+
+If the cluster-local PostgreSQL for an active source is unavailable, startup retries or fails because an older Garage prefix cannot safely serve as the complete history. A transient startup failure may be retried by a later activation. Terminal corruption fences the incarnation so that a replacement can be assigned after its lease disappears.
+\input{diagrams/failure-recovery-sequence}
+
+\paragraph{Recovery obligations.}
+The lease-loss case of the safety argument in Section~\ref{subsec:request-safety} requires authoritative
+source-lease absence and sealing of outstanding appends. The conditional
+source-completion and target-activation updates bind the reconstructed prefix
+to the current assignment, excluding superseded targets.
+Under Assumption~\ref{ass:garage-consistency}, \textsc{done}$(F)$ certifies
+that later successors can recover the complete prefix from Garage alone.
+
+\section{Relocation Mechanisms}
+
+Relocation moves an object with a live owner under the lease-continuity rule
+(Section~\ref{par:lease-continuity}). The two mechanisms differ in when the
+target prepares its state: after cutover for drain-then-reassign, or while the
+source still serves for pre-copy.
+
+\subsection{Drain-Then-Reassign}
+\label{subsec:drain-then-reassign}
+
+Drain-then-reassign deactivates the source before the target reconstructs
+state. Deactivation and subsequent recovery also appear in
+Orleans~\cite{orleans,orleans_grain_api}, Akka Cluster Sharding~\cite{akka_cluster_sharding},
+and Celld~\cite{celld_docs_2026}. In this thesis, drain-then-reassign serves as
+the comparison baseline for pre-copy. Both mechanisms use the same ownership
+and durability protocol, allowing the evaluation to compare how the timing
+of target state preparation affects relocation duration and service interruption.
+
+The current owner (source) initiates a move from active epoch $E$ to a new
+\textsc{recovering} epoch $E+1$ at the successor (target).
+
+The source first checks that the requested cluster has an eligible runtime. During preparation, the source reserves its own activation and epoch against competing moves while continuing to admit requests.
+
+To begin the drain, the source marks its lease-bound placement as \emph{draining} in etcd, causing fresh lookups to wait until a new owner is assigned. It then fences local admission, including reads and calls arriving through stale routes. Already admitted calls are allowed to finish execution, ordered PostgreSQL persistence, and response release. The source also completes the Garage upload. The activation is drained once its input, output, and upload queues are empty and closed, and all frames have been uploaded.
+
+The source then seals its PostgreSQL epoch at the final sequence $F$, preventing further appends. Garage must contain all frames through $F$. At cutover, the source selects an eligible runtime. A conditional etcd transaction checks the source placement and epoch along with the target registration and lease. It marks $E$ as \textsc{done}$(F)$, creates \textsc{recovering} epoch $E+1$, advances the object record, and replaces the placement. If the requested cluster no longer has an eligible runtime, the live source runtime receives $E+1$ instead. Epoch $E$ is never reopened.
+
+After cutover, the source retires its old placement but retains the fence for every epoch $e \leq E$. A remote successor starts Garage recovery on its first call after observing that the previous epoch is done. A local fallback starts immediately because it can observe the updated state locally. Requests may pause during draining, cutover, recovery, and activation readiness. If an error occurs after draining begins, epoch $E$ cannot be reopened. While it retains its lease, the source retries transient failures and, if needed, completes the drain, seals the epoch, verifies the upload through $F$, and conditionally assigns $E+1$ to itself. If it cannot do so safely, it leaves the object unavailable or fences its incarnation so lease-expiry recovery can take over.
+
+\input{diagrams/drain-then-reassign-sequence}
+
+\subsubsection{Eager Target Notification}
+With lazy recovery, the target waits for the first request before starting,
+so those initial requests must wait for recovery. Eager notification lets the
+assigned remote runtime start ordinary Garage recovery as soon as it receives
+the source's post-commit notification, without waiting for request routing to
+reach it. Calls arriving during recovery join the same startup. Eager
+notification advances the start of reconstruction, which follows source
+draining, final upload, sealing, and placement commit.
+
+A local fallback starts immediately without a remote notification. The
+notification communicates the committed assignment but grants no authority
+itself. If the message is lost or times out, the first client call starts
+recovery lazily, while the cutover remains committed.
+
+\paragraph{Handover obligations.}
+To preserve single-active execution during handover, the source fences new
+admissions, drains admitted execution and persistence, and seals epoch $E$
+before reassigning the placement. The retained fence
+also covers local fallback to $E+1$. Eager notification changes startup timing
+under the same conditions. An ambiguous cutover response is resolved by reading
+the committed epochs and placement before a conditional retry. $E$ remains closed.
+
+\subsection{Pre-Copy Relocation}
+
+Pre-copy begins by pinning a particular runtime incarnation in the target cluster. While epoch $E$ continues serving, the source starts a stream to that target. The stream sends acknowledged frames from sequence $U$ onward, where Garage's uploaded head $U$ identifies the prefix from which the target begins reconstruction.
+
+The target materializes a checkpoint and Garage frames through $U$, then prepares an unwritable PostgreSQL epoch $E+1$. Later committed frames flow from the source's upload worker into the target's in-memory state. The target applies a frame and acknowledges its sequence only when it extends the contiguous prefix or matches a retry of its last applied frame. It rejects gaps and conflicting retries.
+
+Bounded, nonblocking event and replay buffers prevent the stream from delaying normal uploads. Overflow before catch-up aborts preparation. Before draining begins, a barrier verifies that the target has applied changes through the source's persisted head.
+
+Cutover follows the fence--drain--seal ordering and Garage-completeness
+requirement of Section~\ref{subsec:drain-then-reassign}, while continuing to
+stream final frames when possible. If the stream degrades after the catch-up barrier, the source can still conditionally commit the move. A single etcd transaction marks $E$ as \textsc{done}$(F)$ and assigns $E+1$ to the pinned runtime as \textsc{recovering}, provided its lease remains eligible. Otherwise, the transaction assigns a local successor. Epoch $E$ is never reopened.
+
+After the commit, the source sends the placement and a session-bound proof of $F$ and Garage completeness. The passive target accepts the handover only if its applied head equals $F$. It then starts an activation from the copied values, checks the committed object, placement, and target lease in etcd, and conditionally marks $E+1$ \textsc{active}. The target must open a new activation generation, initialize object code, and publish readiness before serving. A complete prepared copy avoids reconstruction from Garage or source PostgreSQL.
+
+A degraded stream may leave the passive target short of $F$, in which case it rejects the handover. The source does not undo the committed assignment. If handover is lost or rejected before an activation starts, the first request starts ordinary activation startup. If the target accepted handover but its reply was lost, the call joins that startup. A still-available passive snapshot can be used only when its identity matches the committed placement and source. If it contains a contiguous prefix through $k < F$, the target reads and replays Garage frames after $k$ through $F$. If $k=F$, it can use the complete copy directly. If no matching snapshot remains, the target reconstructs from a Garage checkpoint and subsequent frames. Before activation, it validates the completed source, its assignment, and the full sequence through $F$. A lost target lease instead triggers the local successor at cutover or later lease-expiry recovery.
+
+If the stream is interrupted, the source can reconnect to the same target and lease within the passive session's 30-second expiry window, resume from the acknowledged head, and replay missing frames. After an incomplete handover is rejected, the target retains the passive prefix for fallback startup during that window. It discards the session after successful handover, cancellation, expiry, or incarnation fencing. A preparation failure before draining leaves $E$ serving. Once draining starts, $E$ stays closed even if an error occurs.
+
+\input{diagrams/relocation-sequence}
+
+\paragraph{Pre-copy obligations.}
+The additional proof obligation is that the passive copy represents the sealed
+prefix through $F$. Contiguous application excludes gaps, session and source
+checks bind the copy to the committed assignment, and the final head comparison
+establishes completeness.
+
+\section{Dynamic Placement Policy}
+
+The placement policy estimates geographic demand, compares candidate clusters
+using their network costs, and recommends whether and when to relocate.
+The controller in Section~\ref{subsec:placement-controller} evaluates the
+policy and passes recommendations through the relocation mechanisms above.
+
+\subsection{Demand Weight Computation}
+
+The controller summarizes each object's observed request origins as decaying
+weights. For object $o$ and ingress cluster $r$, let $w_{o,r}(t)$ be its weight
+at time $t$. Whenever the controller processes an observation at time $t_i$,
+it first decays the previous value from $t_{i-1}$ and then adds $1$ to account
+for the observed request:
+\begin{equation}
+  w_{o,r}(t_i)=w_{o,r}(t_{i-1})2^{-(t_i-t_{i-1})/h}
+    +1,
+  \qquad h=30\,\mathrm{s}.
+  \label{eq:ingress-weight-update}
+\end{equation}
+The weight is an exponentially decayed event count: each request's contribution
+halves every 30 seconds, allowing the demand profile to follow sustained shifts
+in request origins.
+
+Together, the weights across ingress clusters describe an object's recent
+geographic demand. Their relative sizes indicate where requests are coming
+from, while their sum indicates the volume of recent observed traffic. For
+example, weights of $8$ and $2$ suggest an $80/20$ ingress split. Weights of
+$0.8$ and $0.2$ suggest the same split with one tenth of the recency-weighted
+volume.
+
+\subsection{Placement Objective}
+\label{subsec:placement-objective}
+
+As discussed in Section~\ref{sec:motivation}, one activation serves an object
+for requests from every region. Its location therefore affects the network
+latency experienced by users in each region. For object $o$, the placement
+objective is to choose a feasible trajectory $c_o$ that minimizes cumulative
+request latency over an interval $[t_0,t_1]$. A feasible trajectory preserves
+one active owner and accounts for the time required to relocate.
+
+Let $\lambda_{o,g}(t)$ denote the arrival rate for object $o$ from ingress
+cluster $g$ at time $t$. Let $L_{o,g}(t,c_o)$ denote the expected latency of a
+request arriving from $g$ at time $t$ when the object follows trajectory
+$c_o$. This latency includes waiting caused by relocation. The objective is
+to minimize the total latency accumulated across requests:
+\begin{equation}
+  \min_{c_o}\quad\int_{t_0}^{t_1}\sum_g
+    \lambda_{o,g}(t)L_{o,g}(t,c_o)\,\mathrm{d}t.
+\end{equation}
+Request latency includes network transport, ordinary activation queueing,
+object processing, cluster-local persistence, and any additional waiting caused by
+relocation. The following decomposition also groups other effects into a
+remainder term:
+\begin{equation}
+  L_{o,g}(t,c_o)=L^{\mathrm{net}}_{o,g}(t,c_o)
+    +L^{\mathrm{queue}}_{o,g}(t)+L^{\mathrm{proc}}_{o,g}(t)
+    +L^{\mathrm{persist}}_{o,g}(t)
+    +L^{\mathrm{wait}}_{o,g}(t,c_o)+\Delta_{o,g}(t,c_o).
+\end{equation}
+The term $L^{\mathrm{wait}}_{o,g}$ represents extra waiting due to
+relocation. It is separate from the activation's ordinary input and output
+queues. The remainder $\Delta_{o,g}$ includes effects such as client-to-ingress
+and gateway overhead, plus forwarding and protocol costs not represented by
+network RTT. The policy chooses the activation's location and relocation time.
+Under the location-independent cost approximation in
+Section~\ref{subsec:failure-domains}, these choices affect the network and
+relocation-wait terms, while the other components are treated as unchanged.
+
+The implemented policies minimize a proxy for the network and relocation-wait
+terms. For policy variant $p$, let
+$c_o=(c_{o,0},\ldots,c_{o,K_p-1})$ be a placement plan with $K_p$ steps, each
+of duration $\delta_p$. Let $\hat\lambda_{o,g,k}$ estimate the request rate
+from ingress cluster $g$ during step $k$. The function
+$f^{\mathrm{net}}_{o,g,k}(c_o)$ estimates per-request network latency using
+the configured ingress-to-cluster RTTs. Specifically, $d(r,x)$ denotes the
+configured RTT from ingress cluster $r$ to candidate cluster $x$.
+All latency and duration values in the cost model are expressed in seconds,
+and arrival rates are expressed in requests per second. The function
+$f^{\mathrm{wait}}_{o,g,k}(c_o)$ estimates the per-request waiting cost from
+relocation. The policy selects a plan from the feasible set
+$\mathcal C_o^{(p)}$ by minimizing
+\begin{equation}
+  \min_{c_o\in\mathcal C_o^{(p)}}
+    \sum_{k=0}^{K_p-1}\delta_p\sum_g\hat\lambda_{o,g,k}
+    \bigl(f^{\mathrm{net}}_{o,g,k}(c_o)
+         +f^{\mathrm{wait}}_{o,g,k}(c_o)\bigr).
+\end{equation}
+Each variant supplies its own demand estimate and timestep. The reactive
+variant treats the 120-second horizon as one step with a constant estimated
+rate. The proactive variant uses forecast samples across its planning steps.
+
+\subsection{Policy Variants}
+
+This thesis evaluates two dynamic placement policies against a static placement
+baseline. The reactive policy responds to recent demand, while the proactive
+policy uses a forecast to anticipate future demand. Both dynamic policies
+evaluate candidate moves against the placement objective above, using
+different demand estimates and planning horizons.
+
+The reactive and proactive policies also support two ways to price relocation.
+Draining and reactivation can make requests wait. Aware pricing
+accounts for demand-weighted interruption waiting and moves only when the predicted
+latency benefit outweighs the added waiting cost. Free pricing omits that
+interruption charge to provide a comparison with disruption-free movement.
+For a proposed move $m$, consisting of
+an object, source, destination, and target transition time, let $\hat R(m)$ be
+its estimated total duration and $\hat D(m)$ its estimated interruption.
+Estimated preparation time is $\hat R(m)-\hat D(m)$.
+Interruption runs from the start of source draining until destination service
+resumes. The measured cutover interval runs from the start of source draining
+to placement commit (Table~\ref{tab:relocation-timing-definitions}).
+
+Both policies estimate the network latency and additional waiting caused by
+a move. During preparation, the source continues serving requests, which
+incur its RTT. Requests arriving during the interruption wait until service
+resumes at the destination and incur the destination's RTT. Subsequent
+requests also incur the destination's RTT. The estimated total cost adds
+these network costs and, under aware pricing, the waiting cost.
+
+The waiting cost depends on the request rate and the interruption duration.
+With a constant total arrival rate $\Lambda$ and an estimated interruption
+of $D$ seconds, about $\Lambda D$ requests arrive during the pause. Their
+waiting times range from $D$ seconds to zero, giving an average wait of
+$D/2$. The total additional waiting is therefore
+\begin{equation}
+  P=\frac{\Lambda D^2}{2}.
+  \label{eq:relocation-waiting-cost}
+\end{equation}
+Aware pricing includes this waiting cost, while free pricing sets it to zero.
+Both variants account for requests served at the source during preparation
+and at the destination after the pause.
+
+The reactive policy applies this model using a constant demand estimate over
+its evaluation horizon. The proactive policy uses the forecast demand for
+the interval in which it costs the move.
+
+\subsubsection{Reactive Policy}
+
+The reactive policy estimates current demand from the controller's ingress
+weights in Equation~\ref{eq:ingress-weight-update}. Every
+$T=10\,\mathrm{s}$, it converts each weight to an estimated request rate
+$\lambda_{o,r}=w_{o,r}\ln(2)/h$ and treats that rate as constant over the
+$H=120\,\mathrm{s}$ evaluation horizon. For a candidate cluster $x$, every
+ingress with positive demand contributes to the estimated per-second network
+cost:
+\begin{equation}
+  a_o(x)=\sum_r\lambda_{o,r}d(r,x).
+  \label{eq:reactive-cost}
+\end{equation}
+The network-cost term over the horizon is therefore $H\cdot a_o(x)$.
+
+For a candidate move $m_x$ to $x$, the waiting cost $P_o(x)$ follows
+Equation~\ref{eq:relocation-waiting-cost}, using the total estimated request
+rate and the estimated interruption $\hat D(m_x)$. It is zero under free
+pricing.
+
+Let $B_o(y)$ denote the modeled total cost of choosing cluster $y$ over the
+evaluation horizon. For the current cluster $c$, staying has cost
+$B_o(c)=H\cdot a_o(c)$. Moving to candidate $x$ has cost
+\begin{equation}
+  B_o(x)=H\cdot a_o(x)
+    +[a_o(c)-a_o(x)]\bigl(\hat R(m_x)-\hat D(m_x)\bigr)+P_o(x).
+  \label{eq:reactive-move-cost}
+\end{equation}
+The common unit of all terms is request-seconds, which measures cumulative
+request latency.
+The middle term accounts for requests that still execute at the source
+during preparation. The policy
+recommends the lowest-cost candidate only when it differs from $c$ and
+improves on staying:
+\begin{equation}
+  x^*\ne c,\qquad B_o(x^*)<B_o(c).
+  \label{eq:reactive-trigger}
+\end{equation}
+The cost comparison requires a configured RTT from every ingress cluster
+with positive demand to every candidate cluster, including the current
+cluster. If the RTT lookup table lacks any of these entries, the policy
+retains the current placement.
+Because it responds only to observed ingress traffic, short-lived demand can
+trigger a move after the demand has shifted. Related approaches include
+recency-weighted demand in Akkio~\cite{annamalai_sharding_2018}.
+\subsubsection{Proactive Policy}
+\label{subsubsec:proactive-policy}
+
+The proactive policy uses forecast demand to plan where an object should run
+over the next 120 seconds. It divides this horizon into 10-second intervals
+and normally evaluates a fresh forecast every 10 seconds. Looking ahead lets
+it schedule a relocation before demand shifts toward another region.
+
+For each interval, the policy estimates the total network latency that requests
+would incur at each candidate cluster. It multiplies the predicted number of
+requests from each ingress cluster by that cluster's RTT to the candidate, then
+sums these contributions. It treats the forecast request rate as constant
+within each interval. This gives a cost for serving the object at each cluster
+at each step of the plan.
+
+Moves use the common relocation cost model. A move starting immediately is
+costed using the first interval's demand. Later moves are planned to complete
+at interval boundaries, with their preparation and pause costed using the
+preceding interval's demand.
+
+The policy uses dynamic programming to find the cheapest sequence of
+placements across the horizon. At each interval, it considers every candidate
+cluster and compares the cost of staying there with the cost of moving there
+from each other cluster. It adds the interval's serving cost and retains the
+cheapest accumulated cost for each candidate, together with the preceding
+placement that produced it. Once it reaches the end of the forecast, it
+follows these saved predecessors backward to recover the cheapest placement
+sequence. Figure~\ref{fig:proactive-time-expanded-dag} illustrates such a
+sequence as a path through clusters and forecast times.
+
+For one object, let $a_k(x)=\sum_r\hat\lambda_{o,r,k}d(r,x)$ be
+its forecast network cost per second at cluster $x$ during interval $k$.
+The interval serving cost is $S_k(x)=\delta a_k(x)$, with
+$\delta=10\,\mathrm{s}$ and $K=12$ intervals. Let $V_k(x)$ be the minimum accumulated cost
+through interval $k$ when that interval's placement is $x$. Starting from
+current cluster $c$, the recurrence is
+\begin{equation}
+  \begin{aligned}
+    V_0(x) &= S_0(x)+I(c,x),\\
+    V_k(x) &= S_k(x)+\min_{y\in C}\bigl[V_{k-1}(y)+M_k(y,x)\bigr],
+      \quad k=1,\ldots,K-1.
+  \end{aligned}
+  \label{eq:proactive-recurrence}
+\end{equation}
+Here $I$ prices an immediate initial move, and $M_k$ prices a move completed
+at the start of interval $k$. Both are zero when the source and destination
+are the same. For different clusters and the prototype's fixed estimates
+$\hat R$ and $\hat D$, they are
+\begin{equation}
+  \begin{aligned}
+    I(c,x) &= [a_0(c)-a_0(x)](\hat R-\hat D)+P_0,\\
+    M_k(y,x) &= [a_{k-1}(x)-a_{k-1}(y)]\hat D+P_{k-1}.
+  \end{aligned}
+  \label{eq:proactive-transition-cost}
+\end{equation}
+The waiting charge $P_k$ uses interval $k$'s forecast total arrival rate in
+Equation~\ref{eq:relocation-waiting-cost} under aware pricing and is zero
+under free pricing. The initial adjustment charges preparation at the source.
+For later moves, the adjustment charges requests arriving during the pause at
+the destination's RTT. The planner selects $\arg\min_x V_{K-1}(x)$ and follows
+the saved predecessors to recover the placement sequence.
+
+\input{diagrams/proactive-time-expanded-dag}
+
+The policy recommends a move only when the selected sequence has a lower
+estimated total cost than keeping the object at its current cluster for the
+whole horizon. It recommends only the first move in that sequence and
+reconsiders later moves using fresh forecasts. This lets the policy account
+for future benefits while updating its decisions as predicted demand changes.
+
+If the sequence begins at another cluster, the policy recommends moving
+immediately. For a later move, it subtracts the estimated relocation duration
+from the target completion time to determine when preparation should start,
+with the earliest start at the forecast request time. For example, a move
+that should finish 20 seconds into the forecast and takes about 7 seconds
+should start about 13 seconds after the forecast request. The policy schedules
+a future start only when it is still ahead of the current time and falls
+before the next nominal evaluation tick. Moves scheduled farther ahead are
+reconsidered on a later evaluation.
+
+When a scheduled move becomes due, the runtime checks the activation and
+epoch, verifies that the object is ready to move, and reserves it against
+competing relocations. These checks ensure that relocations execute one at a
+time. Forecast generation is external and is described in
+Section~\ref{subsec:synthetic-forecast-generation}. Section~\ref{subsec:policies}
+discusses related work on forecast-based placement.

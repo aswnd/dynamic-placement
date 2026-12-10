@@ -1,0 +1,55 @@
+\begin{figure}[!t]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[sequence service] (source) at (0,0) {Source\\activation $E$};
+    \node[sequence store] (sourcepg) at (3.1,0) {Source\\PostgreSQL};
+    \node[sequence store] (garage) at (6.2,0) {Garage};
+    \node[sequence control] (etcd) at (9.3,0) {etcd};
+    \node[sequence service] (target) at (12.4,0) {Target\\runtime};
+    \foreach \p in {source,sourcepg,garage,etcd,target}
+      \draw[sequence lifeline] (\p.south) -- ++(0,-16.4);
+
+    \node[sequence phase, fit={( -1.25,-0.7) (13.65,-5.1)},
+      label={[font=\scriptsize\bfseries, anchor=north west]north west:Pre-copy while source serves}] {};
+    \draw[sequence message] (0,-1.25) -- node[sequence label] {select target, then reserve source} (9.3,-1.25);
+    \draw[sequence return] (9.3,-1.9) -- node[sequence label] {target runtime and lease} (0,-1.9);
+    \draw[sequence message] (0,-2.55) -- node[sequence label] {prepare session} (12.4,-2.55);
+    \draw[sequence message] (12.4,-3.15) -- node[sequence label] {read checkpoint + prefix} (6.2,-3.15);
+    \node[sequence note] at (12.4,-3.52) {prepare unwritable\\local epoch $E+1$};
+    \draw[sequence message] (0,-4.05) -- node[sequence label] {stream frames, then reach catch-up barrier} (12.4,-4.05);
+    \draw[sequence return] (12.4,-4.65) -- node[sequence label] {ack contiguous head} (0,-4.65);
+
+    \node[sequence phase, fit={( -1.25,-5.3) (13.65,-10.75)},
+      label={[font=\scriptsize\bfseries, anchor=north west]north west:Authority cutover}] {};
+    \draw[sequence message] (0,-5.85) -- node[sequence label] {mark placement draining} (9.3,-5.85);
+    \node[sequence note, anchor=east] at (-0.15,-6.55) {fence admissions, then\\drain admitted work};
+    \draw[sequence message] (0,-7.1) -- node[sequence label] {persist final frames} (3.1,-7.1);
+    \draw[diagram async] (0,-7.75) -- node[sequence label] {continue streaming frames} (12.4,-7.75);
+    \draw[sequence return] (12.4,-8.3) -- node[sequence label] {ack contiguous head, if received} (0,-8.3);
+    \draw[sequence message] (0,-8.9) -- node[sequence label] {upload all frames through $F$} (6.2,-8.9);
+    \draw[sequence message] (0,-9.5) -- node[sequence label] {seal epoch $E$ at $F$} (3.1,-9.5);
+    \draw[sequence message] (0,-10.1) -- node[sequence label] {CAS: $E$ done$(F)$, then assign $E+1$ recovering} (9.3,-10.1);
+
+    \node[sequence phase, fit={( -1.25,-10.95) (13.65,-13.4)},
+      label={[font=\scriptsize\bfseries, anchor=north west]north west:If handover is accepted}] {};
+    \draw[sequence message] (0,-11.5) -- node[sequence label] {handover: placement + proof of $F$} (12.4,-11.5);
+    \node[sequence note] at (12.4,-11.95) {require head $F$, then use passive state, then\\verify placement and lease};
+    \draw[sequence message] (12.4,-12.75) -- node[sequence label] {CAS active} (9.3,-12.75);
+    \node[sequence note] at (12.4,-13.35) {initialize, then publish readiness, then serve};
+
+    \node[sequence phase, fit={( -1.25,-13.65) (13.65,-16.35)},
+      label={[font=\scriptsize\bfseries, anchor=north west]north west:Otherwise: lost/rejected handover}] {};
+    \node[sequence note] at (12.4,-14.25) {first call starts ordinary startup, then\\reuse complete snapshot if available};
+    \draw[sequence message] (12.4,-14.9) -- node[sequence label] {otherwise read Garage through $F$} (6.2,-14.9);
+    \draw[sequence message] (12.4,-15.55) -- node[sequence label] {CAS active} (9.3,-15.55);
+    \node[sequence note] at (12.4,-16.25) {verify assignment, then initialize, then\\publish readiness, then serve};
+  \end{tikzpicture}
+  }
+  \caption{Pre-copy relocation and its post-cutover alternatives. Frames can
+  continue streaming while admitted work drains. A contiguous acknowledgment
+  alone grants no authority. The source's conditional transaction creates a
+  recovering successor, which validates the committed assignment and becomes
+  active only after complete state is available.}
+  \label{fig:relocation-sequence}
+\end{figure}

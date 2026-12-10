@@ -1,0 +1,97 @@
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[x=0.065cm,y=0.72cm,font=\scriptsize]
+    % Means over successful requests scheduled in [60,600) s.  The x unit is ms.
+    \colorlet{trafficIngress}{diagramblue}
+    \colorlet{trafficRouting}{diagramorange}
+    \colorlet{trafficGate}{diagramgray}
+    \colorlet{trafficExecution}{diagramgreen}
+    \colorlet{trafficReturn}{diagramred}
+    \colorlet{trafficResidual}{diagramline!35}
+
+    \node[anchor=south east,font=\scriptsize\bfseries,xshift=-2mm] at (0,6.05) {Ingress / method};
+    \node[anchor=south west,font=\scriptsize\bfseries] at (0,6.05) {Mean successful-request latency (ms)};
+
+    % S1-05, EU origin.
+    \node[anchor=east,xshift=-2mm] at (0,5.5) {EU / read};
+    \filldraw[fill=trafficIngress,draw=diagramline,thin] (0,5.18) rectangle (2.794470,5.82);
+    \filldraw[fill=trafficRouting,draw=diagramline,thin] (2.794470,5.18) rectangle (2.862668,5.82);
+    \filldraw[fill=trafficGate,draw=diagramline,thin] (2.862668,5.18) rectangle (3.054589,5.82);
+    \filldraw[fill=trafficExecution,draw=diagramline,thin] (3.054589,5.18) rectangle (3.174327,5.82);
+    \filldraw[fill=trafficReturn,draw=diagramline,thin] (3.174327,5.18) rectangle (5.254541,5.82);
+    \filldraw[fill=trafficResidual,draw=diagramline,thin] (5.254541,5.18) rectangle (5.262210,5.82);
+    \node[anchor=west,xshift=1mm] at (5.262210,5.5) {5.26};
+
+    \node[anchor=east,xshift=-2mm] at (0,4.5) {EU / write};
+    \filldraw[fill=trafficIngress,draw=diagramline,thin] (0,4.18) rectangle (2.906456,4.82);
+    \filldraw[fill=trafficRouting,draw=diagramline,thin] (2.906456,4.18) rectangle (2.999497,4.82);
+    \filldraw[fill=trafficGate,draw=diagramline,thin] (2.999497,4.18) rectangle (3.190013,4.82);
+    \filldraw[fill=trafficExecution,draw=diagramline,thin] (3.190013,4.18) rectangle (6.072254,4.82);
+    \filldraw[fill=trafficReturn,draw=diagramline,thin] (6.072254,4.18) rectangle (8.242931,4.82);
+    \filldraw[fill=trafficResidual,draw=diagramline,thin] (8.242931,4.18) rectangle (8.261228,4.82);
+    \node[anchor=west,xshift=1mm] at (8.261228,4.5) {8.26};
+
+    % S1-09, US origin.
+    \node[anchor=east,xshift=-2mm] at (0,3.5) {US / read};
+    \filldraw[fill=trafficIngress,draw=diagramline,thin] (0,3.18) rectangle (0.691277,3.82);
+    \filldraw[fill=trafficRouting,draw=diagramline,thin] (0.691277,3.18) rectangle (57.735778,3.82);
+    \filldraw[fill=trafficGate,draw=diagramline,thin] (57.735778,3.18) rectangle (57.772427,3.82);
+    \filldraw[fill=trafficExecution,draw=diagramline,thin] (57.772427,3.18) rectangle (57.852879,3.82);
+    \filldraw[fill=trafficReturn,draw=diagramline,thin] (57.852879,3.18) rectangle (111.838732,3.82);
+    \filldraw[fill=trafficResidual,draw=diagramline,thin] (111.838732,3.18) rectangle (111.861053,3.82);
+    \node[anchor=west,xshift=1mm] at (111.861053,3.5) {111.86};
+
+    \node[anchor=east,xshift=-2mm] at (0,2.5) {US / write};
+    \filldraw[fill=trafficIngress,draw=diagramline,thin] (0,2.18) rectangle (0.725488,2.82);
+    \filldraw[fill=trafficRouting,draw=diagramline,thin] (0.725488,2.18) rectangle (57.909906,2.82);
+    \filldraw[fill=trafficGate,draw=diagramline,thin] (57.909906,2.18) rectangle (57.948430,2.82);
+    \filldraw[fill=trafficExecution,draw=diagramline,thin] (57.948430,2.18) rectangle (60.887329,2.82);
+    \filldraw[fill=trafficReturn,draw=diagramline,thin] (60.887329,2.18) rectangle (114.979853,2.82);
+    \filldraw[fill=trafficResidual,draw=diagramline,thin] (114.979853,2.18) rectangle (115.004897,2.82);
+    \node[anchor=west,xshift=1mm] at (115.004897,2.5) {115.00};
+
+    % S1-10, AP origin.
+    \node[anchor=east,xshift=-2mm] at (0,1.5) {AP / read};
+    \filldraw[fill=trafficIngress,draw=diagramline,thin] (0,1.18) rectangle (3.111983,1.82);
+    \filldraw[fill=trafficRouting,draw=diagramline,thin] (3.111983,1.18) rectangle (89.232141,1.82);
+    \filldraw[fill=trafficGate,draw=diagramline,thin] (89.232141,1.18) rectangle (89.270696,1.82);
+    \filldraw[fill=trafficExecution,draw=diagramline,thin] (89.270696,1.18) rectangle (89.349659,1.82);
+    \filldraw[fill=trafficReturn,draw=diagramline,thin] (89.349659,1.18) rectangle (176.243722,1.82);
+    \filldraw[fill=trafficResidual,draw=diagramline,thin] (176.243722,1.18) rectangle (176.265759,1.82);
+    \node[anchor=west,xshift=1mm] at (176.265759,1.5) {176.27};
+
+    \node[anchor=east,xshift=-2mm] at (0,0.5) {AP / write};
+    \filldraw[fill=trafficIngress,draw=diagramline,thin] (0,0.18) rectangle (3.168720,0.82);
+    \filldraw[fill=trafficRouting,draw=diagramline,thin] (3.168720,0.18) rectangle (89.421041,0.82);
+    \filldraw[fill=trafficGate,draw=diagramline,thin] (89.421041,0.18) rectangle (89.460042,0.82);
+    \filldraw[fill=trafficExecution,draw=diagramline,thin] (89.460042,0.18) rectangle (92.407177,0.82);
+    \filldraw[fill=trafficReturn,draw=diagramline,thin] (92.407177,0.18) rectangle (179.390396,0.82);
+    \filldraw[fill=trafficResidual,draw=diagramline,thin] (179.390396,0.18) rectangle (179.415081,0.82);
+    \node[anchor=west,xshift=1mm] at (179.415081,0.5) {179.42};
+
+    \draw[diagramline] (0,-0.05) -- (200,-0.05);
+    \foreach \x in {0,50,100,150,200} {
+      \draw[diagramline] (\x,-0.05) -- (\x,-0.17);
+      \node[anchor=north] at (\x,-0.19) {\x};
+    }
+
+    \begin{scope}[yshift=-18mm,x=1cm,y=1cm]
+      \foreach \x/\y/\c/\t in {
+        0/0.40/trafficIngress/Ingress,
+        4.40/0.40/trafficRouting/Routing,
+        8.80/0.40/trafficGate/{Enqueue/output gate},
+        0/0/trafficExecution/{Execution/persistence},
+        4.40/0/trafficReturn/Return,
+        8.80/0/trafficResidual/Residual} {
+        \filldraw[fill=\c,draw=diagramline,thin] (\x,\y) rectangle +(0.28,0.24);
+        \node[anchor=west] at (\x+0.35,\y+0.12) {\t};
+      }
+    \end{scope}
+  \end{tikzpicture}
+  }
+  \caption[Request-latency components by ingress cluster]{Mean request-latency components for EU, US, and AP ingress
+    (\texttt{S1-05}/\texttt{S1-09}/\texttt{S1-10}) to an EU-owned object.
+    Routing and return are path intervals, not isolated WAN round trips.}
+  \label{fig:s1-traffic-origin-latency}
+\end{figure}

@@ -1,0 +1,262 @@
+# Credentials are public dummy placeholders. Garage keys use valid hex formats
+# so this example runs as-is; the PostgreSQL placeholder is a literal password.
+x-deploy: &regional-deploy
+  replicas: 1
+  restart_policy:
+    condition: any
+    delay: 3s
+
+x-postgres: &postgres
+  image: postgres:17.6-bookworm
+  environment:
+    POSTGRES_DB: prototype
+    POSTGRES_USER: prototype
+    POSTGRES_PASSWORD: REPLACE_WITH_POSTGRES_PASSWORD
+  networks: [backend]
+  deploy: *regional-deploy
+
+services:
+  etcd-fsn:
+    image: gcr.io/etcd-development/etcd:v3.5.21
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd-fsn
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd-fsn:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-fsn:2380
+      - --initial-cluster=etcd-fsn=http://etcd-fsn:2380,etcd-ash=http://etcd-ash:2380,etcd-sin=http://etcd-sin:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=prototype-hetzner
+      - --heartbeat-interval=500
+      - --election-timeout=5000
+    networks: [backend]
+    volumes: [/opt/prototype/data/etcd:/etcd-data]
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == fsn]}
+
+  etcd-ash:
+    image: gcr.io/etcd-development/etcd:v3.5.21
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd-ash
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd-ash:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-ash:2380
+      - --initial-cluster=etcd-fsn=http://etcd-fsn:2380,etcd-ash=http://etcd-ash:2380,etcd-sin=http://etcd-sin:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=prototype-hetzner
+      - --heartbeat-interval=500
+      - --election-timeout=5000
+    networks: [backend]
+    volumes: [/opt/prototype/data/etcd:/etcd-data]
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == ash]}
+
+  etcd-sin:
+    image: gcr.io/etcd-development/etcd:v3.5.21
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd-sin
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd-sin:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-sin:2380
+      - --initial-cluster=etcd-fsn=http://etcd-fsn:2380,etcd-ash=http://etcd-ash:2380,etcd-sin=http://etcd-sin:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=prototype-hetzner
+      - --heartbeat-interval=500
+      - --election-timeout=5000
+    networks: [backend]
+    volumes: [/opt/prototype/data/etcd:/etcd-data]
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == sin]}
+
+  postgres-fsn:
+    <<: *postgres
+    volumes: [/opt/prototype/data/postgres:/var/lib/postgresql/data]
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == fsn]}
+
+  postgres-ash:
+    <<: *postgres
+    volumes: [/opt/prototype/data/postgres:/var/lib/postgresql/data]
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == ash]}
+
+  postgres-sin:
+    <<: *postgres
+    volumes: [/opt/prototype/data/postgres:/var/lib/postgresql/data]
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == sin]}
+
+  garage-fsn:
+    image: dxflrs/garage:v2.3.0
+    command: [/garage, server]
+    configs:
+      - {source: garage-fsn, target: /etc/garage.toml}
+    networks: [backend]
+    volumes:
+      - /opt/prototype/data/garage/meta:/var/lib/garage/meta
+      - /opt/prototype/data/garage/data:/var/lib/garage/data
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == fsn]}
+
+  garage-ash:
+    image: dxflrs/garage:v2.3.0
+    command: [/garage, server]
+    configs:
+      - {source: garage-ash, target: /etc/garage.toml}
+    networks: [backend]
+    volumes:
+      - /opt/prototype/data/garage/meta:/var/lib/garage/meta
+      - /opt/prototype/data/garage/data:/var/lib/garage/data
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == ash]}
+
+  garage-sin:
+    image: dxflrs/garage:v2.3.0
+    command: [/garage, server]
+    configs:
+      - {source: garage-sin, target: /etc/garage.toml}
+    networks: [backend]
+    volumes:
+      - /opt/prototype/data/garage/meta:/var/lib/garage/meta
+      - /opt/prototype/data/garage/data:/var/lib/garage/data
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == sin]}
+
+  forecast:
+    image: ${FORECAST_IMAGE:?FORECAST_IMAGE must be set}
+    command:
+      - --scenario-yaml-base64=${SCENARIO_YAML_BASE64:?SCENARIO_YAML_BASE64 must contain the encoded scenario YAML}
+      - --object-id-offset=${OBJECT_ID_OFFSET:-0}
+      - --start-at=${START_AT:?START_AT must be set to the shared UTC experiment start}
+      - --amplitude-noise=${FORECAST_AMPLITUDE_NOISE:-0}
+      - --phase-noise=${FORECAST_PHASE_NOISE:-0}
+      - --error-seed=${FORECAST_ERROR_SEED:-1}
+    networks: [backend]
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == fsn]}
+
+  node-fsn:
+    image: ${NODE_IMAGE:?NODE_IMAGE must be set}
+    command:
+      - /bin/node
+      - --etcd-endpoints=etcd-fsn:2379,etcd-ash:2379,etcd-sin:2379
+      - --cluster-database-urls=eu=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-fsn:5432/prototype?sslmode=disable,us=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-ash:5432/prototype?sslmode=disable,ap=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-sin:5432/prototype?sslmode=disable
+      - --object-store-access-key=GK00000000000000000000000000000000
+      - --object-store-secret-key=0000000000000000000000000000000000000000000000000000000000000000
+      - --relocation-mode=${RELOCATION_MODE:-precopy}
+      - --placement-policy=${PLACEMENT_POLICY:-reactive}
+      - --forecast-url=http://forecast:8080
+      - --runtime-id=RT-FSN-1
+      - --node-address=node-fsn:9090
+      - --cluster-id=eu
+      - --object-store-endpoint=http://garage-fsn:3900
+    networks: [backend]
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == fsn]}
+
+  node-ash:
+    image: ${NODE_IMAGE:?NODE_IMAGE must be set}
+    command:
+      - /bin/node
+      - --etcd-endpoints=etcd-fsn:2379,etcd-ash:2379,etcd-sin:2379
+      - --cluster-database-urls=eu=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-fsn:5432/prototype?sslmode=disable,us=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-ash:5432/prototype?sslmode=disable,ap=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-sin:5432/prototype?sslmode=disable
+      - --object-store-access-key=GK00000000000000000000000000000000
+      - --object-store-secret-key=0000000000000000000000000000000000000000000000000000000000000000
+      - --relocation-mode=${RELOCATION_MODE:-precopy}
+      - --placement-policy=${PLACEMENT_POLICY:-reactive}
+      - --forecast-url=http://forecast:8080
+      - --runtime-id=RT-ASH-1
+      - --node-address=node-ash:9090
+      - --cluster-id=us
+      - --object-store-endpoint=http://garage-ash:3900
+    networks: [backend]
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == ash]}
+
+  node-sin:
+    image: ${NODE_IMAGE:?NODE_IMAGE must be set}
+    command:
+      - /bin/node
+      - --etcd-endpoints=etcd-fsn:2379,etcd-ash:2379,etcd-sin:2379
+      - --cluster-database-urls=eu=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-fsn:5432/prototype?sslmode=disable,us=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-ash:5432/prototype?sslmode=disable,ap=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-sin:5432/prototype?sslmode=disable
+      - --object-store-access-key=GK00000000000000000000000000000000
+      - --object-store-secret-key=0000000000000000000000000000000000000000000000000000000000000000
+      - --relocation-mode=${RELOCATION_MODE:-precopy}
+      - --placement-policy=${PLACEMENT_POLICY:-reactive}
+      - --forecast-url=http://forecast:8080
+      - --runtime-id=RT-SIN-1
+      - --node-address=node-sin:9090
+      - --cluster-id=ap
+      - --object-store-endpoint=http://garage-sin:3900
+    networks: [backend]
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == sin]}
+
+  gateway-fsn:
+    image: traefik:v3.5
+    command: [--entrypoints.grpc.address=:9090, --providers.file.filename=/etc/traefik/dynamic.yaml]
+    configs:
+      - {source: traefik-fsn, target: /etc/traefik/dynamic.yaml}
+    networks: [backend]
+    ports:
+      - {target: 9090, published: 9090, protocol: tcp, mode: host}
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == fsn]}
+
+  gateway-ash:
+    image: traefik:v3.5
+    command: [--entrypoints.grpc.address=:9090, --providers.file.filename=/etc/traefik/dynamic.yaml]
+    configs:
+      - {source: traefik-ash, target: /etc/traefik/dynamic.yaml}
+    networks: [backend]
+    ports:
+      - {target: 9090, published: 9090, protocol: tcp, mode: host}
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == ash]}
+
+  gateway-sin:
+    image: traefik:v3.5
+    command: [--entrypoints.grpc.address=:9090, --providers.file.filename=/etc/traefik/dynamic.yaml]
+    configs:
+      - {source: traefik-sin, target: /etc/traefik/dynamic.yaml}
+    networks: [backend]
+    ports:
+      - {target: 9090, published: 9090, protocol: tcp, mode: host}
+    deploy:
+      <<: *regional-deploy
+      placement: {constraints: [node.labels.region == sin]}
+
+networks:
+  backend:
+    driver: overlay
+
+configs:
+  garage-fsn: {file: ./config/garage-fsn.toml}
+  garage-ash: {file: ./config/garage-ash.toml}
+  garage-sin: {file: ./config/garage-sin.toml}
+  traefik-fsn: {file: ./config/traefik-fsn.yaml}
+  traefik-ash: {file: ./config/traefik-ash.yaml}
+  traefik-sin: {file: ./config/traefik-sin.yaml}

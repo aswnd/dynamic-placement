@@ -1,0 +1,42 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[diagram passive, minimum width=22mm] (client-a) at (-3.5,3.4) {Client A};
+    \node[diagram passive, minimum width=22mm] (client-b) at (3.5,3.4) {Client B};
+    \node[diagram control, minimum width=60mm] (global) at (0,2)
+      {1. Global routing layer\\\scriptsize Select a nearby healthy cluster};
+
+    \begin{scope}[on background layer]
+      \path[draw=diagramline!55, fill=diagramblue!22, rounded corners=3pt]
+        (-6.8,-3.1) rectangle (-0.4,1.0);
+      \path[draw=diagramline!55, fill=diagramblue!22, rounded corners=3pt]
+        (0.4,-3.1) rectangle (6.8,1.0);
+    \end{scope}
+
+    \foreach \region/\x in {A/-3.6,B/3.6} {
+      \node[font=\small\bfseries, text=diagramline, anchor=west]
+        at (\x-3,0.65) {Cluster \region};
+      \node[diagram service, fill=diagramgreen, minimum width=49mm]
+        (ingress-\region) at (\x,-0.65)
+        {2. Cluster gateway\\
+         \scriptsize Select one node per request};
+      \foreach \number/\offset in {1/-1.9,2/0,3/1.9} {
+        \node[diagram service, minimum width=16mm, font=\footnotesize]
+          (node-\region-\number) at (\x+\offset,-2.5) {Node \number};
+        \draw[diagram arrow]
+          ([xshift=\offset cm]ingress-\region.south) -- (node-\region-\number.north);
+      }
+    }
+
+    \draw[diagram arrow] (client-a.south) -- (global.north west);
+    \draw[diagram arrow] (client-b.south) -- (global.north east);
+    \draw[diagram arrow] (global.south west) -- (ingress-A.north);
+    \draw[diagram arrow] (global.south east) -- (ingress-B.north);
+  \end{tikzpicture}
+  \caption[Proximity-based routing to a cluster deployment.]{Proximity-based
+  routing to a cluster deployment. Each client is directed to its nearby
+  cluster gateway. Each cluster contains multiple nodes, and the cluster
+  gateway routes each request to any one of them. The receiving node then
+  resolves the requested object's current location.}
+  \label{fig:regional-proximity-routing}
+\end{figure}

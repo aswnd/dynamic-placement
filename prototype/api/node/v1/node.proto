@@ -1,0 +1,185 @@
+syntax = "proto3";
+
+package prototype.node.v1;
+
+option go_package = "prototype/api/node/v1;nodev1";
+
+service NodeService {
+  // Invoke is the public entry point. The receiving node resolves placement
+  // before invoking locally or forwarding directly to the assigned node.
+  rpc Invoke(InvokeRequest) returns (InvokeResponse);
+
+  // InternalInvoke is called by another node after placement resolution. It
+  // enters the local runtime directly and never performs another lookup.
+  // ABORTED means object code was not invoked and placement may be refreshed;
+  // it is the only status safe to retry. UNKNOWN and transport errors may
+  // mean that object code already ran.
+  rpc InternalInvoke(InternalInvokeRequest) returns (InternalInvokeResponse);
+
+  // InternalRelocate asks this exact node to gracefully move an object to a
+  // runtime in the target cluster. It is never forwarded.
+  rpc InternalRelocate(InternalRelocateRequest) returns (InternalRelocateResponse);
+
+  // InternalPrepareActivation asks the runtime named by an already-committed
+  // placement to start recovering the object without invoking object code.
+  rpc InternalPrepareActivation(Placement) returns (InternalPrepareActivationResponse);
+
+  // InternalPrecopy carries one resumable, passive relocation session. The
+  // stream may be recreated without recreating the session state at either
+  // endpoint.
+  rpc InternalPrecopy(stream PrecopyRequest) returns (stream PrecopyResponse);
+}
+
+message InvokeRequest {
+  string object_kind = 1;
+  uint64 object_id = 2;
+  string method = 3;
+  bytes payload = 4;
+  string placement_hint_cluster_id = 5;
+  // Optional 128-bit experiment identifier, propagated unchanged to execution
+  // logs so client observations can be joined to the exact state touch.
+  bytes request_id = 6;
+}
+
+message InvokeResponse {
+  bytes payload = 1;
+}
+
+// Placement is the ownership evidence a node passes to an assigned runtime.
+message Placement {
+  string runtime_id = 1;
+  uint64 object_epoch = 2;
+  int64 lease_id = 3;
+  string cluster_id = 4;
+  string runtime_address = 5;
+  uint64 recovery_source_object_epoch = 6;
+  string recovery_source_cluster_id = 7;
+  string object_kind = 8;
+  uint64 object_id = 9;
+  int64 lease_ttl_seconds = 10;
+}
+
+message InternalInvokeRequest {
+  Placement placement = 1;
+  string method = 2;
+  bytes payload = 3;
+  string origin_cluster_id = 4;
+  bytes request_id = 5;
+}
+
+message InternalInvokeResponse {
+  bytes payload = 1;
+}
+
+message InternalRelocateRequest {
+  string object_kind = 1;
+  uint64 object_id = 2;
+  string target_cluster_id = 3;
+}
+
+message InternalRelocateResponse {}
+
+message InternalPrepareActivationResponse {}
+
+message PrecopyIdentity {
+  string session_id = 1;
+  string object_kind = 2;
+  uint64 object_id = 3;
+  string source_runtime_id = 4;
+  int64 source_lease_id = 5;
+  string source_cluster_id = 6;
+  uint64 source_object_epoch = 7;
+  string target_runtime_id = 8;
+  int64 target_lease_id = 9;
+  string target_cluster_id = 10;
+  uint64 target_object_epoch = 11;
+  uint64 garage_through = 12;
+}
+
+message PrecopyStart {
+  PrecopyIdentity identity = 1;
+}
+
+message PrecopyResume {
+  PrecopyIdentity identity = 1;
+}
+
+enum PrecopyChangeKind {
+  PRECOPY_CHANGE_KIND_UNSPECIFIED = 0;
+  PRECOPY_CHANGE_KIND_PUT = 1;
+  PRECOPY_CHANGE_KIND_DELETE = 2;
+}
+
+message PrecopyChange {
+  PrecopyChangeKind kind = 1;
+  bytes value = 2;
+}
+
+message PrecopyFrame {
+  uint64 sequence = 1;
+  map<string, PrecopyChange> changes = 2;
+}
+
+message PrecopyCatchupBarrier {
+  uint64 through_sequence = 1;
+}
+
+message CompletedHandover {
+  string session_id = 1;
+  string source_runtime_id = 2;
+  int64 source_lease_id = 3;
+  uint64 source_object_epoch = 4;
+  string target_runtime_id = 5;
+  int64 target_lease_id = 6;
+  uint64 target_object_epoch = 7;
+  // The trusted source sends this only after sealing and draining its upload
+  // worker. garage_through must equal final_sequence.
+  uint64 final_sequence = 8;
+  uint64 garage_through = 9;
+}
+
+message PrecopyHandover {
+  Placement placement = 1;
+  CompletedHandover proof = 2;
+}
+
+message PrecopyCancel {}
+
+message PrecopyRequest {
+  oneof request {
+    PrecopyStart start = 1;
+    PrecopyResume resume = 2;
+    PrecopyFrame frame = 3;
+    PrecopyCatchupBarrier catchup_barrier = 4;
+    PrecopyHandover handover = 5;
+    PrecopyCancel cancel = 6;
+  }
+}
+
+message PrecopyBaselineReady {
+  uint64 applied_through = 1;
+}
+
+message PrecopyResumeFrom {
+  uint64 applied_through = 1;
+}
+
+message PrecopyAppliedThrough {
+  uint64 sequence = 1;
+}
+
+message PrecopyCatchupDone {
+  uint64 applied_through = 1;
+}
+
+message PrecopyHandoverAccepted {}
+
+message PrecopyResponse {
+  oneof response {
+    PrecopyBaselineReady baseline_ready = 1;
+    PrecopyResumeFrom resume_from = 2;
+    PrecopyAppliedThrough applied_through = 3;
+    PrecopyCatchupDone catchup_done = 4;
+    PrecopyHandoverAccepted handover_accepted = 5;
+  }
+}

@@ -1,0 +1,14 @@
+\begin{table}[htbp]\centering\small
+\caption{Policy outcomes over 90 runs per policy. Latency is the median across 18 scenario means, each averaging five seeds. Moves and requests above one second are totals across all runs. The last column is a pooled request fraction. All offers succeeded.}
+\label{tab:stage3-policy-outcomes}
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Policy & Moves & \shortstack{Median of scenario means\\(ms)} & Above 1 s & Fraction (\%)\\\midrule
+Static & 0 & 63.99 & 2,355 & 0.107\\
+Best-fixed & 0 & 49.21 & 2,160 & 0.098\\
+Reactive free & 170 & 30.91 & 27,050 & 1.226\\
+Reactive aware & 125 & 33.18 & 17,408 & 0.789\\
+Proactive free & 160 & 20.44 & 15,161 & 0.687\\
+Proactive aware & 120 & 19.51 & 12,558 & 0.569\\
+Offline planner & 120 & 26.15 & 14,100 & 0.639\\
+\bottomrule\end{tabular}
+\end{table}

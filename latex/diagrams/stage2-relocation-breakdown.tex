@@ -1,0 +1,41 @@
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=1.03cm,y=0.85cm,font=\scriptsize]
+    \foreach \x in {0,1,...,7} {
+      \draw[diagramline!20] (\x,0.5) -- (\x,-2.8);
+      \node[anchor=north] at (\x,-2.9) {\x};
+    }
+    \node[anchor=east] at (0,0) {Drain};
+    \node[anchor=east] at (0,-1.5) {Pre-copy};
+    % Five-run means in seconds. Segments exclude nested and overlapping stages.
+    \filldraw[draw=diagramline,fill=diagramgray] (0,0.27) rectangle (0.2881,-0.27);
+    \filldraw[draw=diagramline,fill=diagramorange] (0.2881,0.27) rectangle (0.7334,-0.27);
+    \filldraw[draw=diagramline,fill=diagramred] (0.7334,0.27) rectangle (2.2141,-0.27);
+    \filldraw[draw=diagramline,fill=diagramgreen] (2.2141,0.27) rectangle (2.8191,-0.27);
+    \node[anchor=west] at (2.88,0) {2.82 s};
+
+    \filldraw[draw=diagramline,fill=diagramgray] (0,-1.23) rectangle (0.2190,-1.77);
+    \filldraw[draw=diagramline,fill=diagramblue] (0.2190,-1.23) rectangle (1.1985,-1.77);
+    \filldraw[draw=diagramline,fill=diagramblue!55!diagramgreen] (1.1985,-1.23) rectangle (4.3787,-1.77);
+    \filldraw[draw=diagramline,fill=diagramorange] (4.3787,-1.23) rectangle (4.5857,-1.77);
+    \filldraw[draw=diagramline,fill=diagramred] (4.5857,-1.23) rectangle (5.7551,-1.77);
+    \filldraw[draw=diagramline,fill=diagramgreen] (5.7551,-1.23) rectangle (6.0530,-1.77);
+    \filldraw[draw=diagramline,fill=diagramgray!55!diagramred] (6.0530,-1.23) rectangle (6.1661,-1.77);
+    \node[anchor=west] at (6.24,-1.5) {6.17 s};
+    \node[anchor=north] at (3.5,-3.5) {source-node \texttt{total} stage (seconds)};
+  \end{tikzpicture}
+  \par\smallskip
+  {\scriptsize\begin{tabular}{llll}
+    \textcolor{diagramgray}{\rule{1em}{.7em}} Select target &
+    \textcolor{diagramblue}{\rule{1em}{.7em}} Passive attach &
+    \textcolor{diagramblue!55!diagramgreen}{\rule{1em}{.7em}} Catch-up &
+    \textcolor{diagramorange}{\rule{1em}{.7em}} Mark draining\\
+    \textcolor{diagramred}{\rule{1em}{.7em}} Drain/upload &
+    \textcolor{diagramgreen}{\rule{1em}{.7em}} Seal/commit &
+    \textcolor{diagramgray!55!diagramred}{\rule{1em}{.7em}} Handover
+  \end{tabular}}
+  \caption{Mean additive source-node stage durations across five reference
+    runs per mechanism. Overlapping baseline preparation and nested upload
+    are excluded. The source-node total excludes later target readiness.}
+  \label{fig:s2-relocation-breakdown}
+\end{figure}

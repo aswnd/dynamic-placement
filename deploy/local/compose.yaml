@@ -1,0 +1,374 @@
+# Credentials are public dummy placeholders. Garage keys use valid hex formats
+# so this example runs as-is; the PostgreSQL placeholder is a literal password.
+name: prototype
+
+x-prototype-service: &prototype-service
+  image: prototype:dev
+  build:
+    context: ../../prototype
+  restart: unless-stopped
+
+x-postgres: &postgres
+  image: postgres:17.6-bookworm
+  restart: unless-stopped
+  environment:
+    POSTGRES_DB: prototype
+    POSTGRES_USER: prototype
+    POSTGRES_PASSWORD: REPLACE_WITH_POSTGRES_PASSWORD
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U prototype -d prototype"]
+    interval: 2s
+    timeout: 5s
+    retries: 30
+
+services:
+  etcd:
+    image: gcr.io/etcd-development/etcd:v3.5.21
+    restart: unless-stopped
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd:2380
+      - --initial-cluster=etcd=http://etcd:2380
+      - --initial-cluster-state=new
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    ports:
+      - "2379:2379"
+    volumes:
+      - etcd-data:/etcd-data
+
+  garage:
+    image: dxflrs/garage:v2.3.0
+    restart: unless-stopped
+    command:
+      - /garage
+      - server
+      - --single-node
+      - --default-bucket
+    environment:
+      GARAGE_DEFAULT_ACCESS_KEY: "GK00000000000000000000000000000000"
+      GARAGE_DEFAULT_SECRET_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+      GARAGE_DEFAULT_BUCKET: object-frames
+    configs:
+      - source: garage-config
+        target: /etc/garage.toml
+    ports:
+      - "3900:3900"
+    volumes:
+      - garage-data:/var/lib/garage
+
+  postgres-eu:
+    <<: *postgres
+    volumes:
+      - postgres-eu-data:/var/lib/postgresql/data
+
+  postgres-us:
+    <<: *postgres
+    volumes:
+      - postgres-us-data:/var/lib/postgresql/data
+
+  postgres-ap:
+    <<: *postgres
+    volumes:
+      - postgres-ap-data:/var/lib/postgresql/data
+
+  forecast:
+    image: prototype-forecast:dev
+    build:
+      context: ../../prototype
+      dockerfile: forecast/Dockerfile
+    restart: unless-stopped
+    command:
+      - --scenario-yaml-base64=${SCENARIO_YAML_BASE64:?SCENARIO_YAML_BASE64 must contain the encoded scenario YAML}
+      - --object-id-offset=${OBJECT_ID_OFFSET:-0}
+      - --start-at=${START_AT:?START_AT must be set to the shared UTC experiment start}
+      - --amplitude-noise=${FORECAST_AMPLITUDE_NOISE:-0}
+      - --phase-noise=${FORECAST_PHASE_NOISE:-0}
+      - --error-seed=${FORECAST_ERROR_SEED:-1}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    ports:
+      - "8080:8080"
+
+  load-balancer-eu:
+    image: traefik:v3.5
+    restart: unless-stopped
+    command:
+      - --entrypoints.grpc.address=:9090
+      - --providers.file.filename=/etc/traefik/dynamic.yaml
+    configs:
+      - source: traefik-eu-config
+        target: /etc/traefik/dynamic.yaml
+    depends_on:
+      - node-eu-1
+      - node-eu-2
+    ports:
+      - "9090:9090"
+
+  load-balancer-us:
+    image: traefik:v3.5
+    restart: unless-stopped
+    command:
+      - --entrypoints.grpc.address=:9090
+      - --providers.file.filename=/etc/traefik/dynamic.yaml
+    configs:
+      - source: traefik-us-config
+        target: /etc/traefik/dynamic.yaml
+    depends_on:
+      - node-us-1
+      - node-us-2
+    ports:
+      - "9091:9090"
+
+  load-balancer-ap:
+    image: traefik:v3.5
+    restart: unless-stopped
+    command:
+      - --entrypoints.grpc.address=:9090
+      - --providers.file.filename=/etc/traefik/dynamic.yaml
+    configs:
+      - source: traefik-ap-config
+        target: /etc/traefik/dynamic.yaml
+    depends_on:
+      - node-ap-1
+      - node-ap-2
+    ports:
+      - "9092:9090"
+
+  node-eu-1:
+    <<: *prototype-service
+    command:
+      - /bin/node
+      - --etcd-endpoints=${NODE_EU_1_ETCD_ENDPOINTS:-etcd:2379}
+      - --cluster-database-urls=${NODE_EU_1_DATABASE_URLS:-eu=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-eu:5432/prototype?sslmode=disable,us=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-us:5432/prototype?sslmode=disable,ap=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-ap:5432/prototype?sslmode=disable}
+      - --object-store-endpoint=${NODE_EU_1_OBJECT_STORE_ENDPOINT:-http://garage:3900}
+      - --object-store-access-key=GK00000000000000000000000000000000
+      - --object-store-secret-key=0000000000000000000000000000000000000000000000000000000000000000
+      - --runtime-id=RT-EU-1
+      - --node-address=node-eu-1:9090
+      - --cluster-id=eu
+      - --relocation-mode=${RELOCATION_MODE:-precopy}
+      - --placement-policy=${PLACEMENT_POLICY:-reactive}
+      - --forecast-url=http://forecast:8080
+      - --failpoints=${FAILPOINTS_EU_1:-}
+    depends_on:
+      etcd:
+        condition: service_healthy
+      postgres-eu:
+        condition: service_healthy
+      garage:
+        condition: service_started
+      forecast:
+        condition: service_healthy
+
+  node-eu-2:
+    <<: *prototype-service
+    command:
+      - /bin/node
+      - --etcd-endpoints=${NODE_EU_2_ETCD_ENDPOINTS:-etcd:2379}
+      - --cluster-database-urls=${NODE_EU_2_DATABASE_URLS:-eu=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-eu:5432/prototype?sslmode=disable,us=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-us:5432/prototype?sslmode=disable,ap=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-ap:5432/prototype?sslmode=disable}
+      - --object-store-endpoint=${NODE_EU_2_OBJECT_STORE_ENDPOINT:-http://garage:3900}
+      - --object-store-access-key=GK00000000000000000000000000000000
+      - --object-store-secret-key=0000000000000000000000000000000000000000000000000000000000000000
+      - --runtime-id=RT-EU-2
+      - --node-address=node-eu-2:9090
+      - --cluster-id=eu
+      - --relocation-mode=${RELOCATION_MODE:-precopy}
+      - --placement-policy=${PLACEMENT_POLICY:-reactive}
+      - --forecast-url=http://forecast:8080
+      - --failpoints=${FAILPOINTS_EU_2:-}
+    depends_on:
+      etcd:
+        condition: service_healthy
+      postgres-eu:
+        condition: service_healthy
+      garage:
+        condition: service_started
+      forecast:
+        condition: service_healthy
+
+  node-us-1:
+    <<: *prototype-service
+    command:
+      - /bin/node
+      - --etcd-endpoints=${NODE_US_1_ETCD_ENDPOINTS:-etcd:2379}
+      - --cluster-database-urls=${NODE_US_1_DATABASE_URLS:-eu=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-eu:5432/prototype?sslmode=disable,us=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-us:5432/prototype?sslmode=disable,ap=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-ap:5432/prototype?sslmode=disable}
+      - --object-store-endpoint=${NODE_US_1_OBJECT_STORE_ENDPOINT:-http://garage:3900}
+      - --object-store-access-key=GK00000000000000000000000000000000
+      - --object-store-secret-key=0000000000000000000000000000000000000000000000000000000000000000
+      - --runtime-id=RT-US-1
+      - --node-address=node-us-1:9090
+      - --cluster-id=us
+      - --relocation-mode=${RELOCATION_MODE:-precopy}
+      - --placement-policy=${PLACEMENT_POLICY:-reactive}
+      - --forecast-url=http://forecast:8080
+      - --failpoints=${FAILPOINTS_US_1:-}
+    depends_on:
+      etcd:
+        condition: service_healthy
+      postgres-us:
+        condition: service_healthy
+      garage:
+        condition: service_started
+      forecast:
+        condition: service_healthy
+
+  node-us-2:
+    <<: *prototype-service
+    command:
+      - /bin/node
+      - --etcd-endpoints=${NODE_US_2_ETCD_ENDPOINTS:-etcd:2379}
+      - --cluster-database-urls=${NODE_US_2_DATABASE_URLS:-eu=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-eu:5432/prototype?sslmode=disable,us=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-us:5432/prototype?sslmode=disable,ap=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-ap:5432/prototype?sslmode=disable}
+      - --object-store-endpoint=${NODE_US_2_OBJECT_STORE_ENDPOINT:-http://garage:3900}
+      - --object-store-access-key=GK00000000000000000000000000000000
+      - --object-store-secret-key=0000000000000000000000000000000000000000000000000000000000000000
+      - --runtime-id=RT-US-2
+      - --node-address=node-us-2:9090
+      - --cluster-id=us
+      - --relocation-mode=${RELOCATION_MODE:-precopy}
+      - --placement-policy=${PLACEMENT_POLICY:-reactive}
+      - --forecast-url=http://forecast:8080
+      - --failpoints=${FAILPOINTS_US_2:-}
+    depends_on:
+      etcd:
+        condition: service_healthy
+      postgres-us:
+        condition: service_healthy
+      garage:
+        condition: service_started
+      forecast:
+        condition: service_healthy
+
+  node-ap-1:
+    <<: *prototype-service
+    command:
+      - /bin/node
+      - --etcd-endpoints=${NODE_AP_1_ETCD_ENDPOINTS:-etcd:2379}
+      - --cluster-database-urls=${NODE_AP_1_DATABASE_URLS:-eu=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-eu:5432/prototype?sslmode=disable,us=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-us:5432/prototype?sslmode=disable,ap=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-ap:5432/prototype?sslmode=disable}
+      - --object-store-endpoint=${NODE_AP_1_OBJECT_STORE_ENDPOINT:-http://garage:3900}
+      - --object-store-access-key=GK00000000000000000000000000000000
+      - --object-store-secret-key=0000000000000000000000000000000000000000000000000000000000000000
+      - --runtime-id=RT-AP-1
+      - --node-address=node-ap-1:9090
+      - --cluster-id=ap
+      - --relocation-mode=${RELOCATION_MODE:-precopy}
+      - --placement-policy=${PLACEMENT_POLICY:-reactive}
+      - --forecast-url=http://forecast:8080
+      - --failpoints=${FAILPOINTS_AP_1:-}
+    depends_on:
+      etcd:
+        condition: service_healthy
+      postgres-ap:
+        condition: service_healthy
+      garage:
+        condition: service_started
+      forecast:
+        condition: service_healthy
+
+  node-ap-2:
+    <<: *prototype-service
+    command:
+      - /bin/node
+      - --etcd-endpoints=${NODE_AP_2_ETCD_ENDPOINTS:-etcd:2379}
+      - --cluster-database-urls=${NODE_AP_2_DATABASE_URLS:-eu=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-eu:5432/prototype?sslmode=disable,us=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-us:5432/prototype?sslmode=disable,ap=postgres://prototype:REPLACE_WITH_POSTGRES_PASSWORD@postgres-ap:5432/prototype?sslmode=disable}
+      - --object-store-endpoint=${NODE_AP_2_OBJECT_STORE_ENDPOINT:-http://garage:3900}
+      - --object-store-access-key=GK00000000000000000000000000000000
+      - --object-store-secret-key=0000000000000000000000000000000000000000000000000000000000000000
+      - --runtime-id=RT-AP-2
+      - --node-address=node-ap-2:9090
+      - --cluster-id=ap
+      - --relocation-mode=${RELOCATION_MODE:-precopy}
+      - --placement-policy=${PLACEMENT_POLICY:-reactive}
+      - --forecast-url=http://forecast:8080
+      - --failpoints=${FAILPOINTS_AP_2:-}
+    depends_on:
+      etcd:
+        condition: service_healthy
+      postgres-ap:
+        condition: service_healthy
+      garage:
+        condition: service_started
+      forecast:
+        condition: service_healthy
+
+volumes:
+  etcd-data:
+  garage-data:
+  postgres-eu-data:
+  postgres-us-data:
+  postgres-ap-data:
+
+configs:
+  traefik-eu-config:
+    content: |
+      http:
+        routers:
+          grpc:
+            entryPoints:
+              - grpc
+            rule: Path(`/prototype.node.v1.NodeService/Invoke`)
+            service: nodes
+        services:
+          nodes:
+            loadBalancer:
+              servers:
+                - url: h2c://node-eu-1:9090
+                - url: h2c://node-eu-2:9090
+
+  traefik-us-config:
+    content: |
+      http:
+        routers:
+          grpc:
+            entryPoints:
+              - grpc
+            rule: Path(`/prototype.node.v1.NodeService/Invoke`)
+            service: nodes
+        services:
+          nodes:
+            loadBalancer:
+              servers:
+                - url: h2c://node-us-1:9090
+                - url: h2c://node-us-2:9090
+
+  traefik-ap-config:
+    content: |
+      http:
+        routers:
+          grpc:
+            entryPoints:
+              - grpc
+            rule: Path(`/prototype.node.v1.NodeService/Invoke`)
+            service: nodes
+        services:
+          nodes:
+            loadBalancer:
+              servers:
+                - url: h2c://node-ap-1:9090
+                - url: h2c://node-ap-2:9090
+
+  garage-config:
+    content: |
+      metadata_dir = "/var/lib/garage/meta"
+      data_dir = "/var/lib/garage/data"
+      db_engine = "sqlite"
+      replication_factor = 1
+      rpc_bind_addr = "[::]:3901"
+      rpc_public_addr = "garage:3901"
+      # Public dummy credential: Garage requires 32 hex-encoded bytes.
+      rpc_secret = "0000000000000000000000000000000000000000000000000000000000000000"
+
+      [s3_api]
+      s3_region = "garage"
+      api_bind_addr = "[::]:3900"

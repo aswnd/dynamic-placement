@@ -1,0 +1,15 @@
+\begin{table}[htbp]
+  \centering\small
+  \caption{Recovery endpoint medians in seconds from pause-command start, three 1~MiB trials per pause duration. Success refers to a response joined to replacement execution.}
+  \label{tab:s1-recovery-summary}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Endpoint & 30~s pause & 45~s pause & 60~s pause\\
+    \midrule
+    Pause--ready & 19.814 & 18.855 & 19.523\\
+    Pause--native gateway success & 20.197 & 18.861 & 19.536\\
+    Pause--native direct success & 20.209 & 18.864 & 19.533\\
+    Pause--Locust success & 30.175 & 39.092 & 39.668\\
+    \bottomrule
+  \end{tabular}
+\end{table}

@@ -1,0 +1,86 @@
+This thesis develops and evaluates a multi-cluster Go prototype for dynamic
+stateful-object placement. The findings answer the five research questions as
+follows.
+
+For RQ1, the ownership protocol preserves single-active service and committed
+history under the stated lease-timing, coordination, and storage assumptions
+(Chapter~\ref{sec:design}). Histories, state audits, and injected failure and
+stale-route probes passed the evaluated checks at execution, persistence,
+recovery, and handover boundaries.
+
+For RQ2, geographical locality dominated latency under the same request rate and write mix:
+median reads at 50 requests/s took about 2.4~ms locally versus 112--176~ms
+over the tested WAN paths. Both capacity ramps sustained 600~requests/s.
+In the nine 1~MiB recovery trials, gateway probes first observed replacement
+service at median times of 18.86--20.20~s after pause onset. Later Locust
+completions show why application-visible recovery depends on the measured
+client path (Table~\ref{tab:s1-recovery-summary}).
+
+For RQ3, pre-copy traded longer relocation invocation durations for shorter completion gaps:
+the median gap fell by about 61\% against request-triggered
+drain-then-reassign in the Hetzner reference and by 32.9\% against eager
+recovery in the separate Containernet campaign. Heavy mutation
+reversed the advantage in all three run pairs using the same settings at 30 requests/s, so
+mechanism selection must account for work remaining at the final drain.
+
+For RQ4, dynamic placement benefited sustained demand shifts, and forecast-based
+scheduling reduced cutover exposure in low-demand intervals. Proactive aware
+had a supported latency advantage over static in 14 of 18 scenarios, while
+static was better under oscillating demand. Interruption-aware pricing improved
+reactive placement in four scenarios and proactive placement in the pre-peak
+lull. Free pricing performed better in eight reactive scenarios and the
+proactive short burst. Proactive aware also produced more requests above one
+second than static. These outcomes motivate selecting policies for the demand
+pattern and incorporating explicit tail-latency constraints.
+
+For RQ5, forecast errors preserved the perfect-reference destination sequence
+in 395 of 400 executions. The remaining five introduced extra moves. Of 80
+noisy-versus-perfect latency comparisons, the paired pointwise 95\%
+confidence intervals support higher mean latency with noisy forecasting in
+13 comparisons and leave the direction of the difference unresolved in 67
+(Section~\ref{subsubsec:results-forecast-error}). Latency changes accompanied
+both unchanged destination sequences and additional moves. Forecast quality must therefore
+be assessed through placement decisions and request outcomes alongside
+uncertainty in relocation duration.
+
+\section{Future Work}
+\label{sec:future-work}
+
+The limitations in Section~\ref{sec:experimental-scope} motivate repeating
+the policy comparisons with clusters on separate hosts and controlled WAN
+bandwidth, while measuring resource contention during relocation. Separating
+generator channels and processes per object, and tracing responses through
+gateway completion to client return, would help distinguish client bottlenecks
+from transport and serving costs. Fault injection in deployments with
+multi-member etcd and Garage should exercise leader changes, quorum loss and
+restoration, and read-after-write behaviour during recovery and handover.
+These tests should check that stale routes never permit a second server to
+serve an object, including reads, and that recovery preserves committed state.
+
+An adaptive mechanism selector could use estimates of preparation time,
+backlog at the admission fence, and cold reconstruction cost. Repeated
+multi-cluster experiments across state sizes, mutation rates, and network
+paths could compare it with fixed use of either mechanism.
+
+Removing the final Garage upload from the relocation critical path could
+further reduce interruption. The source would still fence admissions, drain
+execution and PostgreSQL persistence, and seal its epoch before placement
+transfer. The target must reconstruct through the sealed final sequence before
+serving. Uploading the immutable history in the background would require
+recovery metadata for pending uploads, workers able to resume from cluster-local
+PostgreSQL after source failure, and retention of all required changes.
+Successive handovers could create dependencies across cluster-local buffers.
+Bounding these would require, for example, delaying further moves or durably
+storing a complete destination snapshot.
+
+Placement policies could estimate relocation duration and interruption from
+resident state, mutation rate, and network path, then combine these estimates
+with explicit tail-latency constraints. Operational demand and forecast traces
+would extend the controlled scenario analysis to application workloads.
+
+The ownership protocol also provides a basis for model checking under
+adversarial schedules and longer experiments combining process and network
+faults. Tolerating permanent loss of a cluster-local buffer would require replication of
+the unuploaded suffix and measurement of its write-latency cost. Bounded or
+disk-backed resident state would enable larger workloads and expose the
+resulting serving and recovery trade-offs.

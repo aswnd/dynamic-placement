@@ -1,0 +1,17 @@
+version: 1
+name: short-remote-burst
+description: A 20-second US burst atop steady EU demand tests whether a round trip is worth two disruptive cutovers.
+duration: 7m
+workloads:
+  - name: benchmark-12
+    object: {kind: benchmark, id: 12, placement_hint: eu}
+    methods: {read: 0.9, write: 0.1}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu: [{at: 0s, rps: 20}]
+      us:
+        - {at: 0s, rps: 0}
+        - {at: 2m, rps: 100}
+        - {at: 140s, rps: 0}
+      ap: [{at: 0s, rps: 0}]

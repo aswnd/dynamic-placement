@@ -1,0 +1,13 @@
+\begin{table}[htbp]\centering\small
+\caption{Offers scheduled during the first source-logged downtime interval. Entries are median [minimum, maximum] across five seeds.}
+\label{tab:stage3-cutover-offers}
+\begin{tabular}{@{}llrr@{}}\toprule
+Scenario & Policy & Downtime (s) & Offers\\\midrule
+12 & Reactive free & 2.92 [2.36, 3.17] & 351 [283, 380]\\
+12 & Proactive free & 2.61 [2.45, 2.94] & 52 [49, 59]\\
+15 & Proactive free & 2.60 [2.25, 3.28] & 156 [135, 197]\\
+15 & Proactive aware & 2.53 [1.79, 2.94] & 5 [3, 43]\\
+19 & Reactive aware & 2.90 [2.25, 3.62] & 58 [45, 72]\\
+19 & Proactive aware & 2.91 [2.15, 3.15] & 103 [43, 185]\\
+\bottomrule\end{tabular}
+\end{table}

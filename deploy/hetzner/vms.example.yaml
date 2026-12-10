@@ -1,0 +1,11 @@
+# Copy to vms.yaml and replace these documentation-only addresses with your VMs.
+# Alternatively, set VM_CONFIG to your inventory file.
+fsn:
+  system: 192.0.2.1
+  loadgen: 192.0.2.2
+ash:
+  system: 192.0.2.3
+  loadgen: 192.0.2.4
+sin:
+  system: 192.0.2.5
+  loadgen: 192.0.2.6

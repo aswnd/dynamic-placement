@@ -1,0 +1,38 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+    member/.style={minimum width=28mm, minimum height=12mm}
+  ]
+    \node[diagram passive, minimum width=22mm] (client) at (0,0) {Client};
+    \node[diagram control, member] (leader) at (4,0) {Leader};
+    \node[diagram control, member] (follower-a) at (9.5,1.3) {Follower};
+    \node[diagram control, member] (follower-b) at (9.5,-1.3) {Follower};
+    \node[diagram passive, member, dashed] (follower-c) at (4,-3.8)
+      {Follower\\\scriptsize Unavailable};
+    \node[diagram passive, member, dashed] (follower-d) at (9.5,-3.8)
+      {Follower\\\scriptsize Unavailable};
+
+    \draw[diagram arrow] (client) -- (leader);
+    \draw[diagram bidirectional] (leader) -- node[sequence label, above, sloped] {replicate / ack} (follower-a);
+    \draw[diagram bidirectional] (leader) -- node[sequence label, below, sloped] {replicate / ack} (follower-b);
+    \draw[sequence return] (leader.south west) to[bend left=20]
+      node[sequence label, below, pos=.35] {committed result} (client.south east);
+    \draw[diagram async] (leader.south) --
+      node[sequence label, right] {no response} (follower-c.north);
+    \draw[diagram async] (leader.south east) -- (follower-d.north west);
+
+    \begin{scope}[on background layer]
+      \node[draw=diagramline!55, rounded corners=3pt,
+        fill=diagramgreen!45, inner sep=5pt,
+        fit=(leader)(follower-a)(follower-b),
+        label={[font=\scriptsize, anchor=north east]south east:Quorum: 3 of 5 members}] {};
+      \node[diagram region, inner sep=11pt, fit=(leader)(follower-a)(follower-b)(follower-c)(follower-d),
+        label={[font=\small\bfseries, anchor=south west]north west:Five-member etcd cluster}] {};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Five-member etcd cluster with two unavailable followers. The leader
+  and two responding followers form a majority, allowing commands to commit
+  and clients to receive results. Raft establishes one committed command order
+  for the replicated state machine.}
+  \label{fig:etcd-architecture}
+\end{figure}

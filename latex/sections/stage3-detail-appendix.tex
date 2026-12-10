@@ -1,0 +1,85 @@
+This appendix reports the five-seed policy comparison. All 15,445,500
+requests across 630 executions completed successfully, and all state audits
+and single-active invariant checks passed.
+
+\FloatBarrier
+\section{Per-Scenario Latency and Uncertainty}
+
+Policy comparisons pair executions with the same seed.
+
+\input{tables/stage3-confidence-table}
+
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Paired latency improvements for selected policy comparisons
+    discussed in the results. Values are in milliseconds per offered
+    request across five seeds. Improvement is the reference policy's latency
+    minus the compared policy's latency, paired by seed. Positive values
+    favor the compared policy. Intervals are pointwise 95\% confidence intervals.}
+  \label{tab:stage3-selected-paired-ci}
+  \begin{tabular}{@{}lllrr@{}}
+    \toprule
+    Scenario & Compared policy & Reference policy & Improvement & 95\% CI\\
+    \midrule
+    03 & Proactive aware & Reactive aware & 15.85 & [12.05, 19.66]\\
+    03 & Proactive aware & Static & 57.40 & [55.69, 59.12]\\
+    09 & Reactive aware & Proactive aware & 1.99 & [$-1.07$, 5.04]\\
+    12 & Reactive aware & Reactive free & 84.47 & [74.96, 93.99]\\
+    14 & Reactive aware & Reactive free & 155.44 & [116.57, 194.32]\\
+    12 & Proactive free & Proactive aware & 1.67 & [0.14, 3.20]\\
+    14 & Proactive aware & Proactive free & 10.19 & [$-2.35$, 22.73]\\
+    19 & Proactive aware & Static & 5.27 & [0.34, 10.20]\\
+    06 & Static & Proactive aware & 11.33 & [2.56, 20.11]\\
+    15 & Proactive aware & Proactive free & 9.71 & [6.82, 12.59]\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{Cluster and Phase Outcomes}
+
+Requests are assigned to phases by scheduled arrival and retain their eventual
+outcomes.
+
+\input{tables/stage3-phase-table}
+
+\FloatBarrier
+\section{Requests During Cutover}
+
+These counts relate interruption timing to the number of requests offered
+during the first source-logged downtime interval.
+
+\input{tables/stage3-cutover-table}
+
+\FloatBarrier
+\section{Per-Object Outcomes}
+
+In scenario~09, object~9 receives steady EU demand, object~10 shifts EU--US,
+and object~11 shifts EU--AP.
+
+\input{tables/stage3-object-table}
+
+\FloatBarrier
+\section{Static-Placement Tail Diagnostics}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Request-path diagnostics for static-policy requests above one
+    second. All requests have a breakdown linked by request ID. Placement
+    lookup is included in routing.}
+  \label{tab:stage3-static-tail-diagnostics}
+  \begin{tabular}{@{}lr@{}}
+    \toprule
+    Measure & Value\\
+    \midrule
+    Requests above one second & 2{,}355\\
+    Requests with a placement-cache miss & 2{,}355\\
+    Mean routing interval & 1{,}112.66~ms\\
+    Mean placement lookup & 712.80~ms\\
+    Mean ingress interval & 1.50~ms\\
+    Mean execution through persistence & 0.48~ms\\
+    \bottomrule
+  \end{tabular}
+\end{table}

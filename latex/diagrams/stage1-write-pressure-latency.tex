@@ -1,0 +1,82 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.05cm,y=0.72cm]
+    % Coordinates are mean milliseconds, so segment widths are proportional on
+    % one common scale.  Adjacent coordinates retain more precision than the
+    % displayed two-decimal totals.
+    \foreach \x in {0,1,...,9} {
+      \draw[diagramline!18] (\x,0.55) -- (\x,-7.15);
+      \node[anchor=north,font=\scriptsize] at (\x,-7.18) {\x};
+    }
+    \draw[diagramline,thick] (0,-7.15) -- (9,-7.15)
+      node[anchor=north east,yshift=-4mm,font=\scriptsize] {mean latency (ms)};
+
+    \node[anchor=east,font=\small\bfseries] at (0,0) {5\% read};
+    \filldraw[draw=diagramline,fill=diagramblue]   (0,0.25)     rectangle (1.098874,-0.25);
+    \filldraw[draw=diagramline,fill=diagramgreen]  (1.098874,0.25) rectangle (1.163227,-0.25);
+    \filldraw[draw=diagramline,fill=diagramorange] (1.163227,0.25) rectangle (1.211240,-0.25);
+    \filldraw[draw=diagramline,fill=diagramred]    (1.211240,0.25) rectangle (1.299149,-0.25);
+    \filldraw[draw=diagramline,fill=diagramgray]   (1.299149,0.25) rectangle (3.356646,-0.25);
+    \filldraw[draw=diagramline,fill=white]         (3.356646,0.25) rectangle (3.370779,-0.25);
+    \node[anchor=west,font=\scriptsize] at (3.47,0) {3.37 ($n=25{,}654$)};
+
+    \node[anchor=east,font=\small\bfseries] at (0,-1) {5\% write};
+    \filldraw[draw=diagramline,fill=diagramblue]   (0,-0.75)       rectangle (1.015178,-1.25);
+    \filldraw[draw=diagramline,fill=diagramgreen]  (1.015178,-0.75) rectangle (1.078437,-1.25);
+    \filldraw[draw=diagramline,fill=diagramorange] (1.078437,-0.75) rectangle (1.122881,-1.25);
+    \filldraw[draw=diagramline,fill=diagramred]    (1.122881,-0.75) rectangle (4.082078,-1.25);
+    \filldraw[draw=diagramline,fill=diagramgray]   (4.082078,-0.75) rectangle (6.200408,-1.25);
+    \filldraw[draw=diagramline,fill=white]         (6.200408,-0.75) rectangle (6.222008,-1.25);
+    \node[anchor=west,font=\scriptsize] at (6.32,-1) {6.22 ($n=1{,}346$)};
+
+    \node[anchor=east,font=\small\bfseries] at (0,-2.2) {50\% read};
+    \filldraw[draw=diagramline,fill=diagramblue]   (0,-1.95)       rectangle (2.794470,-2.45);
+    \filldraw[draw=diagramline,fill=diagramgreen]  (2.794470,-1.95) rectangle (2.862668,-2.45);
+    \filldraw[draw=diagramline,fill=diagramorange] (2.862668,-1.95) rectangle (3.054589,-2.45);
+    \filldraw[draw=diagramline,fill=diagramred]    (3.054589,-1.95) rectangle (3.174327,-2.45);
+    \filldraw[draw=diagramline,fill=diagramgray]   (3.174327,-1.95) rectangle (5.254541,-2.45);
+    \filldraw[draw=diagramline,fill=white]         (5.254541,-1.95) rectangle (5.262210,-2.45);
+    \node[anchor=west,font=\scriptsize] at (5.36,-2.2) {5.26 ($n=13{,}594$)};
+
+    \node[anchor=east,font=\small\bfseries] at (0,-3.2) {50\% write};
+    \filldraw[draw=diagramline,fill=diagramblue]   (0,-2.95)       rectangle (2.906456,-3.45);
+    \filldraw[draw=diagramline,fill=diagramgreen]  (2.906456,-2.95) rectangle (2.999497,-3.45);
+    \filldraw[draw=diagramline,fill=diagramorange] (2.999497,-2.95) rectangle (3.190013,-3.45);
+    \filldraw[draw=diagramline,fill=diagramred]    (3.190013,-2.95) rectangle (6.072254,-3.45);
+    \filldraw[draw=diagramline,fill=diagramgray]   (6.072254,-2.95) rectangle (8.242931,-3.45);
+    \filldraw[draw=diagramline,fill=white]         (8.242931,-2.95) rectangle (8.261228,-3.45);
+    \node[anchor=west,font=\scriptsize] at (8.36,-3.2) {8.26 ($n=13{,}406$)};
+
+    \node[anchor=east,font=\small\bfseries] at (0,-4.4) {95\% read};
+    \filldraw[draw=diagramline,fill=diagramblue]   (0,-4.15)       rectangle (1.194088,-4.65);
+    \filldraw[draw=diagramline,fill=diagramgreen]  (1.194088,-4.15) rectangle (1.257868,-4.65);
+    \filldraw[draw=diagramline,fill=diagramorange] (1.257868,-4.15) rectangle (1.434801,-4.65);
+    \filldraw[draw=diagramline,fill=diagramred]    (1.434801,-4.15) rectangle (1.518441,-4.65);
+    \filldraw[draw=diagramline,fill=diagramgray]   (1.518441,-4.15) rectangle (3.223913,-4.65);
+    \filldraw[draw=diagramline,fill=white]         (3.223913,-4.15) rectangle (3.249798,-4.65);
+    \node[anchor=west,font=\scriptsize] at (3.35,-4.4) {3.25 ($n=1{,}335$)};
+
+    \node[anchor=east,font=\small\bfseries] at (0,-5.4) {95\% write};
+    \filldraw[draw=diagramline,fill=diagramblue]   (0,-5.15)       rectangle (1.333439,-5.65);
+    \filldraw[draw=diagramline,fill=diagramgreen]  (1.333439,-5.15) rectangle (1.397783,-5.65);
+    \filldraw[draw=diagramline,fill=diagramorange] (1.397783,-5.15) rectangle (1.527273,-5.65);
+    \filldraw[draw=diagramline,fill=diagramred]    (1.527273,-5.15) rectangle (4.239458,-5.65);
+    \filldraw[draw=diagramline,fill=diagramgray]   (4.239458,-5.15) rectangle (6.034016,-5.65);
+    \filldraw[draw=diagramline,fill=white]         (6.034016,-5.15) rectangle (6.060156,-5.65);
+    \node[anchor=west,font=\scriptsize] at (6.16,-5.4) {6.06 ($n=25{,}665$)};
+
+  \end{tikzpicture}
+  \par\smallskip
+  {\scriptsize\begin{tabular}{lll}
+    \textcolor{diagramblue}{\rule{1em}{.7em}} Ingress &
+    \textcolor{diagramgreen}{\rule{1em}{.7em}} Routing &
+    \textcolor{diagramorange}{\rule{1em}{.7em}} Activation wait\\
+    \textcolor{diagramred}{\rule{1em}{.7em}} Execution--PostgreSQL &
+    \textcolor{diagramgray}{\rule{1em}{.7em}} Return &
+    \fbox{\rule{0pt}{.5em}\rule{.7em}{0pt}} Residual
+  \end{tabular}}
+  \caption{Mean request-latency components for \texttt{S1-04}--\texttt{S1-06},
+    split by method so the write-fraction comparison is not confounded by the
+    changing read/write mix. Labels show the mean and count of requests linked to node timings.}
+  \label{fig:stage1-write-pressure-latency}
+\end{figure}

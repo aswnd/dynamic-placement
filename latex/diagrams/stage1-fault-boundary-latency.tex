@@ -1,0 +1,35 @@
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=0.075cm,y=1cm, font=\small]
+    % One event-correlated recovery only: S1-24 r03, recovery epoch 3.
+    % Widths are elapsed milliseconds from placement_reassigned to activation_ready.
+    \filldraw[fill=gray!35, draw=black] (0,0) rectangle (2.370,0.72);
+    \filldraw[fill=blue!35, draw=black] (2.370,0) rectangle (3.440,0.72);
+    \filldraw[fill=gray!35, draw=black] (3.440,0) rectangle (3.751,0.72);
+    \filldraw[fill=orange!55, draw=black] (3.751,0) rectangle (122.794,0.72);
+    \filldraw[fill=gray!35, draw=black] (122.794,0) rectangle (122.829,0.72);
+    \filldraw[fill=green!45, draw=black] (122.829,0) rectangle (123.809,0.72);
+    \filldraw[fill=gray!35, draw=black] (123.809,0) rectangle (133.631,0.72);
+
+    \draw[<->] (0,-0.35) -- node[below] {133.631 ms} (133.631,-0.35);
+    \node[anchor=east, align=right] at (-1,0.36) {post-crash\\recovery};
+
+    \draw (2.905,0.72) -- (2.905,1.18);
+    \node[anchor=south, align=center, font=\scriptsize] at (2.905,1.18)
+      {prepare target\\1.073 ms};
+    \draw (63.273,0.72) -- (63.273,1.18);
+    \node[anchor=south, align=center, font=\scriptsize] at (63.273,1.18)
+      {download completed source\\119.041 ms};
+    \draw (123.319,0) -- (123.319,-0.72);
+    \node[anchor=north, align=center, font=\scriptsize] at (123.319,-0.72)
+      {materialize\\0.980 ms};
+
+    \node[anchor=north west, align=left, font=\scriptsize] at (0,-1.55)
+      {Gray: observed inter-stage/orchestration time (12.538 ms total).};
+  \end{tikzpicture}
+  \caption[Local diagnostic timeline at one injected failure boundary.]{One
+    post-crash recovery in local Docker Compose (\texttt{S1-24}, \texttt{r03}), from
+    placement reassignment to activation readiness. This diagnostic is not
+    comparable with the Hetzner recovery timings.}
+  \label{fig:stage1-fault-boundary-latency}
+\end{figure}

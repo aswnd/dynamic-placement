@@ -1,0 +1,38 @@
+\begin{figure}[!t]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[x=1cm,y=1cm]
+    \node[sequence service] (source) at (0,0) {Source\\activation $E$};
+    \node[sequence store] (sourcepg) at (3.1,0) {Source\\PostgreSQL};
+    \node[sequence store] (garage) at (6.2,0) {Garage};
+    \node[sequence control] (etcd) at (9.3,0) {etcd};
+    \node[sequence service] (target) at (12.4,0) {Target\\runtime};
+    \foreach \p in {source,sourcepg,garage,etcd,target}
+      \draw[sequence lifeline] (\p.south) -- ++(0,-10.8);
+
+    \node[sequence phase, fit={(-1.25,-0.65) (13.65,-6.95)},
+      label={[font=\scriptsize\bfseries, anchor=north west]north west:Shared cutover (no target preparation)}] {};
+    \draw[sequence message] (0,-1.2) -- node[sequence label] {check eligible cluster, then reserve source} (9.3,-1.2);
+    \draw[sequence message] (0,-2.05) -- node[sequence label] {publish draining placement} (9.3,-2.05);
+    \node[sequence note] at (0,-2.9) {fence new calls and reads, then\\drain admitted execution,\\persistence and responses};
+    \draw[sequence message] (0,-4) -- node[sequence label] {upload all frames through $F$} (6.2,-4);
+    \draw[sequence message] (0,-4.8) -- node[sequence label] {seal epoch $E$ at $F$} (3.1,-4.8);
+    \draw[sequence message] (0,-5.6) -- node[sequence label] {recheck target lease, then cut over:\\$E\to\textsc{done}(F)$, $E+1$ recovering} (9.3,-5.6);
+    \draw[sequence return] (9.3,-6.45) -- node[sequence label] {committed placement $(T,E+1)$} (0,-6.45);
+
+    \node[sequence phase, fit={(-1.25,-7.2) (13.65,-11)},
+      label={[font=\scriptsize\bfseries, anchor=north west]north west:Successor startup}] {};
+    \draw[diagram async] (0,-7.8) -- node[sequence label] {optional: \texttt{InternalPrepareActivation}$(E+1)$} (12.4,-7.8);
+    \node[sequence note] at (12.4,-8.5) {otherwise first call starts recovery, then\\later calls join startup};
+    \draw[sequence message] (12.4,-9.25) -- node[sequence label] {restore completed $E$ from Garage} (6.2,-9.25);
+    \draw[sequence message] (12.4,-10) -- node[sequence label] {validate placement, then mark $E+1$ active} (9.3,-10);
+    \node[sequence note] at (12.4,-10.75) {initialize, become ready, then serve};
+  \end{tikzpicture}
+  }
+  \caption{Drain-then-reassign relocation to a remote runtime. The optional
+  post-commit notification starts the same Garage recovery that the first call
+  would otherwise start. Notification alone does not grant authority. If it is
+  lost, first-call startup remains available. If the target lease is lost before
+  cutover, the source assigns $E+1$ locally.}
+  \label{fig:drain-then-reassign-sequence}
+\end{figure}

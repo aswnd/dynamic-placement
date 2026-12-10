@@ -1,0 +1,4 @@
+locust==2.46.5
+grpcio>=1.70,<2
+grpcio-tools>=1.70,<2
+PyYAML>=6.0,<7

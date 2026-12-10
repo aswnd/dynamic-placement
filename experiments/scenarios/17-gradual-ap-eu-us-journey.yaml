@@ -1,0 +1,31 @@
+version: 1
+name: gradual-ap-eu-us-journey
+description: A constant-size population gradually migrates from AP to EU and then to US, with stable plateaus between transitions.
+duration: 15m
+workloads:
+  - name: benchmark-17
+    object: {kind: benchmark, id: 17, placement_hint: ap}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      ap:
+        interpolation: linear
+        rate:
+          - {at: 0s, rps: 50}
+          - {at: 2m, rps: 50}
+          - {at: 5m, rps: 0}
+      eu:
+        interpolation: linear
+        rate:
+          - {at: 0s, rps: 0}
+          - {at: 2m, rps: 0}
+          - {at: 5m, rps: 50}
+          - {at: 8m, rps: 50}
+          - {at: 11m, rps: 0}
+      us:
+        interpolation: linear
+        rate:
+          - {at: 0s, rps: 0}
+          - {at: 8m, rps: 0}
+          - {at: 11m, rps: 50}

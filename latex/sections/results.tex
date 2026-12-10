@@ -1,0 +1,941 @@
+\label{sec:results}
+
+This chapter reports the main observations. Supplementary run-level and
+diagnostic results appear in the appendices. Broader interpretation follows in
+Chapter~\ref{ch:discussion}.
+
+\section{Stage 1: Baseline System}
+\label{subsec:results-baseline}
+
+Local service avoided WAN forwarding delay, and both capacity ramps sustained
+600 requests/s. All applied Stage~1 hash-chain audits and invariant checks passed. The
+read-only recovery sweep uses execution/state-evidence checks. Appendix~\ref{app:stage1-detail}
+provides the report counts, deployment diagnostics, and recovery trials.
+
+\subsection{Local and Forwarded Service}
+\label{subsubsec:results-baseline-correctness-performance}
+
+The mixed-origin baseline \texttt{S1-01} sent equal EU and US demand to the
+same EU-owned object at an aggregate rate of 50~requests/s, split equally
+between reads and 4~KiB writes. During the 540~s steady window, following
+60~s of warm-up, all 27{,}000 offered requests completed and none exceeded
+250~ms.
+
+For EU-local requests, median end-to-end latency was 2.660~ms for reads and
+5.515~ms for writes. Forwarded US requests had medians of 102.826~ms and
+105.394~ms, respectively, adding approximately 100~ms for either operation.
+The corresponding p99 latencies were 5.180~ms for local reads and 10.049~ms
+for local writes, compared with 107.922~ms and 111.681~ms for forwarded
+reads and writes. Table~\ref{tab:s1-mixed-reference} gives the per-method
+request counts and p95 values alongside these percentiles.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{\texttt{S1-01} steady-window successful-request latency in ms.
+    Every listed offer completed in the 540~s window.}
+  \label{tab:s1-mixed-reference}
+  \begin{tabular}{@{}llrrr@{}}
+    \toprule
+    Origin & Method & Offers & p50 & p95 / p99\\
+    \midrule
+    EU & Read & 6{,}717 & 2.660 & 3.353 / 5.180\\
+    EU & Write & 6{,}783 & 5.515 & 7.104 / 10.049\\
+    US & Read & 6{,}726 & 102.826 & 104.091 / 107.922\\
+    US & Write & 6{,}774 & 105.394 & 107.474 / 111.681\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+WAN forwarding dominated this latency difference. Median server-side
+execution through PostgreSQL persistence took 0.080~ms for EU-origin reads
+and 0.073~ms for US-origin reads. For writes, the corresponding medians were
+2.845~ms and 2.787~ms. These similar server-side timings show that the
+additional latency arose chiefly along the request and response path.
+Figure~\ref{fig:stage1-normal-latency} breaks down the mean latency into
+ingress, routing, queueing, execution/persistence, and return components.
+
+\input{diagrams/stage1-normal-latency}
+
+The local read/write history checks passed both during normal service and across
+lease-loss recovery from EU-1 to EU-2, alongside final audit and single-active
+checks.
+
+\subsection{Capacity and Workload Boundaries}
+
+Both completed capacity ramps sustained all plateaus through 600~requests/s.
+Table~\ref{tab:stage1-capacity} reports the final 60~s of each plateau:
+achieved throughput equaled offered throughput, with no drops. All plateaus
+met the predeclared scheduling, throughput, and tail criteria.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Capacity plateau results.  Latencies are successful-request
+    end-to-end percentiles in milliseconds. Throughput is in requests/s.}
+  \label{tab:stage1-capacity}
+  \begin{tabular}{r rr rrr rrr}
+    \toprule
+    & \multicolumn{2}{c}{Achieved throughput}
+    & \multicolumn{3}{c}{EU-local latency}
+    & \multicolumn{3}{c}{US-to-EU latency}\\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-9}
+    Offered & Local & Forwarded & p50 & p95 & p99 & p50 & p95 & p99\\
+    \midrule
+     10 &  10.0 &  10.0 & 4.71 &  6.98 &  8.02 & 113.94 & 116.46 & 119.85\\
+     25 &  25.0 &  25.0 & 3.34 &  6.67 &  9.55 & 113.70 & 116.03 & 117.66\\
+     50 &  50.0 &  50.0 & 3.90 &  6.11 &  8.11 & 113.42 & 115.77 & 118.92\\
+     75 &  75.0 &  75.0 & 3.64 &  6.03 &  8.90 & 112.93 & 115.38 & 117.70\\
+    100 & 100.0 & 100.0 & 3.72 &  6.01 &  8.69 & 112.95 & 115.46 & 118.04\\
+    150 & 150.0 & 150.0 & 3.57 &  5.80 &  8.38 & 112.77 & 115.12 & 121.23\\
+    200 & 200.0 & 200.0 & 3.70 &  6.64 & 10.82 & 112.61 & 115.35 & 118.44\\
+    300 & 300.0 & 300.0 & 4.02 &  7.75 & 15.75 & 112.83 & 117.04 & 242.71\\
+    450 & 450.0 & 450.0 & 4.23 &  8.73 & 14.06 & 113.23 & 117.53 & 123.69\\
+    600 & 600.0 & 600.0 & 4.79 & 12.51 & 24.18 & 113.79 & 122.54 & 134.89\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Forwarding added a largely load-independent request-path cost, while local
+tail latency increased toward the highest tested sustainable load.
+
+At 1{,}000 offered requests/s, the local overload experiment achieved
+911.7 successful requests/s and dropped 8.8\% of offers in the measured
+60~s window. Together with the sustained 600-request/s plateau, this places
+the tested local sustainable rate between 600 and 1{,}000~requests/s.
+The forwarded ramp did not reach overload.
+
+At 50~requests/s, write fraction had little effect on median read, write, or
+execution-through-persistence latency across the tested 5--95\% range.
+Tails were not monotonic in write fraction. Increasing mutation size from
+1 to 4~KiB raised mean write latency from 6.73 to 8.26~ms and mean read
+latency from 4.08 to 5.26~ms (Figure~\ref{fig:stage1-mutation-latency}).
+These completed workloads had no generator drops. In the 64~KiB workload,
+the operating system killed the node after about 488~s because of memory
+exhaustion. The 12{,}052 successful writes contributed about 753~MiB of
+mutation payload, in addition to the 16~MiB initial state, whereas the
+recorded anonymous resident memory at termination was about 14.3~GiB.
+The retained diagnostics do not establish which allocations account for
+this difference, so the observation does not identify a logical-state
+capacity limit. The successful Stage~2 mutation-sweep executions accumulated
+only about 25--30~MiB of mutation payload per execution. The five 64~KiB
+heavy-mutation executions accumulated about 130--134~MiB each over roughly
+44--45~s of traffic. Their success therefore does not establish memory
+stability over the longer Stage~1 interval. Appendix~\ref{app:stage1-detail}
+retains the overload and resource diagnostics.
+
+\subsection{Geography and Objects}
+
+Geographical distance increased request latency chiefly outside server-side
+execution. In three separate workloads, the object remained in EU while
+requests entered through the EU, US, or AP cluster gateway. Median end-to-end
+read latency was 2.43~ms for EU requests, 111.72~ms for US requests, and
+175.68~ms for AP requests (Table~\ref{tab:s1-traffic-origin-latency}).
+EU requests were served locally, while US and AP requests were forwarded to EU.
+The workloads at all three ingress clusters used
+50~requests/s with half 4~KiB writes. All requests succeeded and steady-window
+throughput equaled the offered rate.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Successful-request latency for single-origin workloads with the same request rate and write mix.
+  The object remained in EU. Values are for the 60--600~s steady window.}
+  \label{tab:s1-traffic-origin-latency}
+  \small
+  \begin{tabular}{@{}llrrr@{}}
+    \toprule
+    Run / ingress & Method & p50 (ms) & p95 (ms) & p99 (ms)\\
+    \midrule
+    \texttt{S1-05} / EU & Read  &   2.43 &   3.45 &  17.80\\
+                         & Write &   5.28 &   7.38 &  32.84\\
+    \texttt{S1-09} / US & Read  & 111.72 & 112.73 & 115.60\\
+                         & Write & 114.82 & 116.49 & 120.21\\
+    \texttt{S1-10} / AP & Read  & 175.68 & 179.57 & 180.69\\
+                         & Write & 178.86 & 182.59 & 184.23\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The three-origin workload also completed every offer at the same aggregate
+rate while local and both forwarded paths shared one serialized activation.
+
+The four workload configurations each offered 10~requests/s per object, with
+one EU object, ten EU objects, one object per cluster, or ten objects per cluster.
+Every object achieved its offered rate. Latency and resource observations
+by cluster and method appear in
+Appendix~\ref{app:stage1-detail}. These configurations varied aggregate load,
+cluster distribution, and active-node count together.
+
+\subsection{Recovery Boundaries}
+\label{subsubsec:results-failure-recovery}
+
+\paragraph{Serving recovery and client completion.}
+
+Replacement service resumed while the source remained paused in all nine
+Containernet trials. Independent native gRPC clients received successful
+replacement responses through the US cluster gateway and through a direct
+connection to the US node.
+Each trial used an object with 1~MiB of state and read requests originating
+in the US. The source node was paused for 30, 45, or 60~s, with three trials
+per pause duration. Table~\ref{tab:s1-recovery-summary} reports
+times from the start of the pause command.
+
+\input{tables/recovery-summary-table}
+
+The longer pauses confirmed that Locust could receive successful replacement
+responses independently of the source node resuming. For 45 and 60~s pauses,
+its first success arrived while the source remained paused, at medians of
+39.09 and 39.67~s from pause-command start, respectively. These completions
+followed the native gRPC clients' first successes at roughly 19--20~s,
+showing an additional delay between service recovery and successful completion
+observed by Locust. For 30~s pauses, Locust's first success arrived shortly
+after the source resumed, at a median of 30.18~s.
+
+Appendix~\ref{app:stage1-detail} provides per-trial outcomes, invariant-check
+results, and response-timing diagnostics.
+
+\paragraph{Failure boundaries.}
+
+All 30 fault-injection executions met the method's pass criteria.
+Table~\ref{tab:s1-fault-matrix} reports the observed terminal behavior for
+each case, with three independently reset Docker Compose executions per case.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Injected-failure results. Each case passed in three
+    independently reset executions.}
+  \label{tab:s1-fault-matrix}
+  \begin{tabularx}{\textwidth}{@{}llXc@{}}
+    \toprule
+    Group & Run / boundary & Expected safe and observed terminal behavior
+      & Passed\\
+    \midrule
+    Execution & \texttt{S1-19}, after execution & Trigger write unsuccessful
+      and absent. Reassigned activation served sequence 1 & 3/3\\
+    / persistence & \texttt{S1-20}, after persistence & Trigger write returned
+      \texttt{UNAVAILABLE} but was present. Reassigned activation served
+      sequence 2 & 3/3\\
+    \midrule
+    Dependency & \texttt{S1-21}, etcd & Source fenced after lease loss, and
+      stale-placement probes were rejected before execution, then the second
+      EU node served the unchanged sequence 1 after reassignment & 3/3\\
+    partitions & \texttt{S1-22}, PostgreSQL & Trigger write timed out yet was
+      present. Placement stayed on the lease-holding runtime and service
+      resumed at sequence 2 after restoration & 3/3\\
+    & \texttt{S1-23}, Garage & Writes remained acknowledged at sequence 2,
+      placement remained local, and the delayed upload caught up after
+      restoration & 3/3\\
+    \midrule
+    Recovery & \texttt{S1-24}, before target active & Restart safely repeated
+      recovery and served acknowledged sequence 1 & 3/3\\
+    crashes & \texttt{S1-25}, after source seal & Restart repeated the sealed
+      recovery path and served sequence 1 & 3/3\\
+    & \texttt{S1-26}, after tail upload & Restart safely repeated recovery and
+      served sequence 1 & 3/3\\
+    & \texttt{S1-27}, after source done & Restart materialized the completed
+      source and served sequence 1 & 3/3\\
+    & \texttt{S1-28}, after target active & The crashed target was replaced, and
+      recovery completed and served sequence 1 & 3/3\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Most local fault probes deliberately stop or reject the trigger request.
+Figure~\ref{fig:stage1-fault-boundary-latency} in the appendix shows the request
+path of one successful restart.
+
+The key boundary distinction in Table~\ref{tab:s1-fault-matrix} is between an
+unsuccessful write absent before persistence and an unsuccessful response to a
+write that had persisted. A persisted write with an unsuccessful response leaves
+the client uncertain about its outcome. Garage loss delayed upload while
+acknowledged writes remained available.
+
+The event records show source fencing followed by recovery and replacement
+service. Together with the serving measurements, these results distinguish
+local saturation, WAN forwarding delay, and lease-loss recovery as separate
+sources of request latency and interruption.
+
+\section{Stage 2: Relocation Mechanisms}
+\label{subsec:results-relocation}
+
+Eleven paired Hetzner configurations examine
+state size, workload, and WAN path, reusing the same five reference executions
+across sweeps. All requests in these sweeps succeeded, and all final audits
+and invariant checks passed. Appendix~\ref{app:stage2-detail} provides
+quartiles, ranges, and validation counts. Local Docker Compose experiments separately
+exercise failures and stale routing.
+
+\subsection{Mechanism Comparison}
+\label{subsubsec:results-handover-performance}
+
+Pre-copy shortened the completion gap despite increasing
+relocation invocation duration. This held in all five EU--US reference run pairs.
+Pre-copy also shortened invocation-to-readiness time
+(Figure~\ref{fig:s2-reference-tradeoff} and Table~\ref{tab:s2-reference-times}).
+It moved preparation before cutover (Figure~\ref{fig:s2-relocation-breakdown}).
+Client p95 before, during, and after the invocation is shown in
+Figure~\ref{fig:s2-reference-latency}.
+
+\input{diagrams/stage2-reference-tradeoff}
+\input{diagrams/stage2-relocation-breakdown}
+\input{diagrams/stage2-reference-latency}
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Reference timing medians over five runs (s). Node stages use
+    monotonic durations. The completion gap is client-observed.}
+  \label{tab:s2-reference-times}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    Measure & Drain-then-reassign & Pre-copy\\
+    \midrule
+    \shortstack[l]{Relocation invocation\\duration} & 3.83 & 7.32\\
+    \shortstack[l]{Invocation-to-\\readiness time} & 10.14 & 7.81\\
+    Cutover & 2.50 & 1.63\\
+    Node downtime & 8.81 & 2.54\\
+    \shortstack[l]{Client-observed\\completion gap} & 8.49 & 3.30\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The completion gap and node downtime differ because response
+delivery and activation readiness are distinct events. Source responses can
+arrive after downtime begins, and target responses arrive after readiness. The
+net effect shortened the completion gap relative to node
+downtime for drain-then-reassign and lengthened it for pre-copy. The measured
+offsets appear in Appendix~\ref{app:stage2-detail}.
+
+The reduction from 8.49 to 3.30~s is approximately 61\% for the complete
+mechanisms, including their different target-startup timing
+(Section~\ref{subsec:evaluation-relocation}). The eager comparison in
+Section~\ref{subsec:s2-eager-results} uses promptly initiated post-commit
+recovery.
+
+In tables and figures, \emph{Drain} abbreviates ordinary drain-then-reassign
+with request-triggered target startup unless explicitly labelled eager.
+
+Routing and waiting dominated request latency during relocation, while
+execution through persistence remained small. Mean routing time during the
+invocation window was about 3.0~s for drain-then-reassign, compared with 0.7~s
+for pre-copy (Table~\ref{tab:s2-reference-request-latency} in
+Appendix~\ref{app:stage2-detail}). Drain-then-reassign also had higher client
+tail latency (Table~\ref{tab:s2-client-tails}) and about 686~ms of mean waiting
+before the first recorded placement lookup. The latter interval includes
+client transport, gateway, and handler-entry delays.
+
+Figure~\ref{fig:s2-sweep-interruption} compares median completion gap across
+all eleven configurations, showing the shared reference
+only once. Detailed timing distributions, achieved loads, and client tails are
+retained in Appendix~\ref{app:stage2-detail}.
+
+\input{diagrams/stage2-sweep-interruption}
+
+\subsection{Factors Affecting Relocation}
+
+\paragraph{Resident state.}
+Pre-copy shortened the completion gap in all 15 state-size pairs. Increasing
+state from 1 to 64~MiB raised median completion gap from 8.33 to 10.23~s
+for drain-then-reassign and from 3.26 to 3.58~s for pre-copy
+(Figure~\ref{fig:s2-sweep-interruption}). Pre-copy absorbed larger state mainly
+in source preparation, which grew from 4.22 to 5.79~s while draining stayed
+near 1.1--1.2~s. Drain-then-reassign's post-commit reconstruction raised its
+commit--ready interval from 6.48 to 8.23~s. Pre-copy's remained near one second.
+
+Figure~\ref{fig:s2-state-breakdown} partitions source start to target readiness
+using additive phase means. Table~\ref{tab:s2-state-breakdown-detail} supplies
+medians and quartiles for the phases and nested stages. Initial state was
+already uploaded, so final upload covered only the mutation tail and varied
+little with state size. Execution and persistence drain waits were each below
+0.15~ms in all 30 runs. At 1~MiB, drain-then-reassign's 6.48~s median
+commit--ready interval comprised a 1.78~s median delay before target startup
+and 4.52~s of target startup, including 2.48~s of baseline download.
+At 64~MiB, the delay before startup remained similar at 1.84~s, while
+startup rose to 6.30~s, including 3.59~s of baseline download.
+Materialization took only 0.001 and 0.005~s, respectively. These nested
+medians are not additive. Pre-copy
+performed baseline loading during source preparation while the source
+could still serve, leaving much less state-size-dependent work after commit.
+
+\input{diagrams/stage2-state-breakdown}
+
+\paragraph{Request frequency and mutation volume.}
+At nominally 10 writes/s, increasing requests from 25 to 100/s left completion
+gaps within 8.49--8.68~s for drain-then-reassign and 3.30--3.54~s for pre-copy.
+Increasing write fraction generally increased upload and catch-up work,
+with nonmonotonic completion gaps. Increasing mutation size from 1 to 64~KiB
+increased upload, cutover, target preparation, and catch-up durations.
+Pre-copy shortened the completion gap in every pair of runs with the same settings across these
+three sweeps. Tables~\ref{tab:s2-load-times-detail},
+\ref{tab:s2-write-times-detail}, and~\ref{tab:s2-mutation-times-detail}
+report stage timings. Table~\ref{tab:s2-client-tails} reports request tails.
+
+\paragraph{WAN path.}
+EU--AP increased pre-copy's invocation duration and readiness time mainly before cutover,
+with little change in completion gap. Drain-then-reassign's gap distributions
+overlapped between paths (Table~\ref{tab:s2-wan-times-detail}). The comparison
+captures the complete directed paths under the common reference workload.
+
+\subsection{Eager Target Notification}
+\label{subsec:s2-eager-results}
+
+Pre-copy shortened the completion gap in all ten Containernet run pairs using the same settings
+against eager drain-then-reassign, which starts target recovery through a
+post-commit notification. Median completion gap fell from 5.30~s with eager
+drain-then-reassign to 3.56~s with pre-copy, a 32.9\% reduction. Pre-copy
+had a median saving of 2.30~s. Calculating the percentage
+reduction relative to eager drain-then-reassign separately for each run pair
+gave a median reduction of 41.2\%. Tables~\ref{tab:s2-eager-notification}
+and~\ref{tab:s2-eager-pairs} in Appendix~\ref{app:stage2-detail} report the
+timing breakdown and all pairs.
+
+Notification succeeded in every eager run. Target startup began a median 0.268~s
+after commit, followed by 3.251~s of reconstruction and startup. Median
+commit--ready time was 3.519~s. Pre-copy's commit--ready interval was 1.163~s,
+while final-upload time was approximately 1.078~s for both mechanisms. Pre-copy
+therefore retained an advantage in the completion gap against
+eager recovery, but had a longer median relocation invocation duration: 6.46 versus 3.62~s.
+
+Both mechanisms wait for the same Garage upload worker to finish after
+PostgreSQL persistence drains. At the nominal 10 writes/s and 4~KiB per
+mutation, the final upload contains only the remaining mutation tail.
+Closing the upload queue flushes its partial batch immediately, bypassing
+the normal five-second batching delay. The similar
+1.078~s medians are consistent with a shared storage-write latency cost
+despite the small payload. These aggregate measurements do not isolate
+Garage's internal quorum wait from other write costs, so they cannot
+attribute the full second specifically to cross-cluster replication.
+These values describe the Containernet comparison. Moving final upload off the critical path would address this
+storage-completion wait. Shortening the batching interval alone would not
+remove it.
+
+All 28{,}390 traffic requests succeeded, and execution and response evidence
+passed the single-active checks. Notification-loss fallback is tested
+separately in Table~\ref{tab:s2-failure-matrix}.
+
+\subsection{Heavy Mutation and Mechanism Selection}
+
+Under heavy mutation, drain-then-reassign produced shorter completion gaps
+than pre-copy in the matched comparison at 30 requests/s, where both
+mechanisms completed every offered request.
+
+In the Hetzner experiments with a 16~MiB object, 95\% writes, and
+50 requests/s, achieved write throughput at 256~KiB mutations was
+24.8--29.0 writes/s against 47.5 offered writes/s. All ten relocation
+invocations succeeded under this overloaded workload.
+At 1~MiB mutations, backlog preceded relocation, and all five relocation
+attempts timed out.
+
+The offered workload was served successfully during the five 64~KiB
+executions, each covering roughly 44--45~s of traffic, and during the single
+exploratory executions at 96 and 128~KiB. These observations concern the
+measured relocation windows and do not establish long-duration memory
+stability. At 160~KiB and above, achieved throughput fell below the offered rate.
+Table~\ref{tab:s2-high-mutation-boundary} in
+Appendix~\ref{app:heavy-mutation-detail} retains the complete workload and
+invocation outcomes.
+
+\paragraph{Mechanism comparison under the same conditions.}
+
+Under heavy mutation, drain-then-reassign produced shorter completion gaps
+in all three Containernet run pairs using the same settings at 30 requests/s. These runs used a
+16~MiB object, 256~KiB mutations, and 95\% writes. Median completion gaps
+were 19.21~s for drain-then-reassign and 24.93~s for pre-copy, with every
+offered request succeeding
+(Table~\ref{tab:s2-containernet-256-rate}). The reversal accompanied a longer
+median final-upload stage under pre-copy: 22.95~s, compared with 12.48~s for
+drain-then-reassign. Pre-copy completed catch-up in every pair. Final upload
+accounted for substantial work after admission closed.
+
+At 25 requests/s, completion-gap ranges overlapped and the mechanism
+ordering varied by pair. At 35 requests/s, drain-then-reassign again yielded
+shorter completion gaps in every pair, while each pre-copy
+execution also had unsuccessful offers despite completing catch-up and the
+relocation invocation. The table reports both completion gaps and successful
+offers.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{256~KiB, 95\%-write Containernet comparison. Timing values are
+    medians over three runs per mechanism and rate (s). Request counts are
+    totals over those runs. The 35-request/s rows are from a newly
+    provisioned VM. Pre-copy had failed client offers at 35 requests/s.}
+  \label{tab:s2-containernet-256-rate}
+  \begin{tabular}{@{}llrrr@{}}
+    \toprule
+    Requests/s & Mechanism & Node downtime & \shortstack[l]{Client-observed\\completion gap} & Successful/offered\\
+    \midrule
+    25 & Drain & 14.56 & 14.88 & 2796/2796\\
+       & Pre-copy & 14.42 & 14.29 & 3835/3835\\
+    30 & Drain & 19.55 & 19.21 & 3739/3739\\
+       & Pre-copy & 25.01 & 24.93 & 5858/5858\\
+    35 & Drain & 21.25 & 21.70 & 4559/4559\\
+       & Pre-copy & 29.70 & 29.92 & 7046/7309\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The 90-second unmoved controls sustained all offers at 30 and
+35 requests/s. The 50-request/s control at the same mutation size
+completed only 2{,}825 of 4{,}500 offers, and both relocation mechanisms also
+lost requests at that rate. The 30-request/s comparison therefore demonstrates
+shorter completion gaps with drain-then-reassign at a load sustained by both
+mechanisms, while the 50-request/s runs show overload with and without
+relocation.
+Detailed controls and exploratory comparisons appear in
+Appendix~\ref{app:heavy-mutation-detail}.
+
+Together, the Hetzner sweeps and Containernet comparisons show that mechanism
+selection should account for the work remaining at the admission fence.
+Pre-copy reduced completion gaps in the reference sweeps, while heavy-mutation
+runs favored drain-then-reassign and showed longer final-upload stages under
+pre-copy.
+
+\subsection{Relocation Safety}
+\label{subsubsec:results-handover-failures}
+
+Table~\ref{tab:s2-failure-matrix} reports three independently reset Docker Compose
+executions per case, all passing the criteria in
+Section~\ref{subsec:evaluation-handover-failures}.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Injected failure and stale-route outcomes. Drain denotes
+    drain-then-reassign. Each case has three independently reset executions.}
+  \label{tab:s2-failure-matrix}
+  \begin{tabular}{@{}p{1.25cm}p{1.85cm}p{2.7cm}p{6.1cm}r@{}}
+    \toprule
+    Runs & Mechanism & Injection or probe & Expected and observed terminal state & Result\\
+    \midrule
+    \texttt{S2-27} & Drain & after reserve & failover recovery, replacement authoritative & 3/3 pass\\
+    \texttt{S2-28} & Drain & after mark-draining & failover recovery, old epoch stays fenced & 3/3 pass\\
+    \texttt{S2-29} & Drain & after drain & failover recovery of persisted prefix & 3/3 pass\\
+    \texttt{S2-30} & Drain & after seal & failover recovery, sealed epoch never reopens & 3/3 pass\\
+    \texttt{S2-31} & Drain & after commit & relocation committed, US successor serves & 3/3 pass\\
+    \texttt{S2-32} & pre-copy & after reserve & failover recovery, replacement authoritative & 3/3 pass\\
+    \texttt{S2-33} & pre-copy & after mark-draining & failover recovery, old epoch stays fenced & 3/3 pass\\
+    \texttt{S2-34} & pre-copy & after drain & failover recovery of persisted prefix & 3/3 pass\\
+    \texttt{S2-35} & pre-copy & after seal & failover recovery, passive copy does not serve & 3/3 pass\\
+    \texttt{S2-36} & pre-copy & after commit & relocation committed, US successor serves & 3/3 pass\\
+    \texttt{S2-37} & pre-copy & target after passive prepare & safe abort, EU source remains authoritative & 3/3 pass\\
+    \texttt{S2-38} & eager & notification error after commit & committed, lazy US initialization serves & 3/3 pass\\
+    \texttt{S2-39} & Drain & stale read/write, before/after restart & committed, all four stale requests aborted & 3/3 pass\\
+    \texttt{S2-40} & pre-copy & stale read/write, before/after restart & committed, all four stale requests aborted & 3/3 pass\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Before commit, all 24 source-crash executions recovered under a replacement
+lease. After commit, the US successor served in all six executions despite the
+source exit. No sealed source epoch reopened.
+
+The passive target crash aborted relocation without exposing copied state as
+service, and the EU source remained authoritative. After a post-commit
+notification error, the US target initialized lazily and served the next
+request.
+
+All 24 stale read/write probes were aborted, half before and half after
+restarting the former source. None reached object execution, even after the
+former source regained access to its old local state.
+
+All 42 executions passed hash-chain audits and invariant checks.
+
+Incomplete pre-copy state was recoverable from the durable suffix. In the
+three suffix-fallback cases, the target replayed the missing Garage frames,
+and the final audits and invariant checks passed
+(Table~\ref{tab:s2-precopy-suffix}). The separate fault-free history checks
+passed for both relocation mechanisms (Table~\ref{tab:s2-relocation-history}).
+Together, these observations support the implemented authority and history
+checks across source crashes, stale routing, and incomplete state transfer.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Pre-copy suffix fallback in three local runs. Garage frames are
+    downloads/replays, and requests are successful/observed.}
+  \label{tab:s2-precopy-suffix}
+  \begin{tabularx}{\textwidth}{@{}Xrrrrll@{}}
+    \toprule
+    Run & Prefix & Sealed head & Garage frames & Frame bytes & Requests & Audit / invariant\\
+    \midrule
+    \texttt{S2-41} & 2 & 3 & 1/1 & 6{,}008 & 6/6 & PASS / PASS\\
+    \texttt{S2-42} & 2 & 4 & 2/2 & 11{,}905 & 7/7 & PASS / PASS\\
+    \texttt{S2-43} & 4 & 5 & 1/1 & 6{,}012 & 8/8 & PASS / PASS\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Fault-free local read/write histories across EU--US relocation. The
+    counts are successful calls, and window counts identify the serving owner.}
+  \label{tab:s2-relocation-history}
+  \begin{tabularx}{\textwidth}{@{}Xrrrrll@{}}
+    \toprule
+    Run / mechanism & Reads & Writes & Window EU & Window US & History & Audit / invariant\\
+    \midrule
+    \texttt{S2-44}, drain-then-reassign & 20 & 18 & 4 & 24 & PASS & PASS / PASS\\
+    \texttt{S2-45}, pre-copy & 24 & 22 & 8 & 28 & PASS & PASS / PASS\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Stage 3: Dynamic Placement Policies}
+\label{subsec:results-placement-policies}
+
+The policy evaluation compares request latency, relocation decisions, and
+cutover timing across demand patterns. It also examines per-object outcomes,
+cumulative latency, offline-model predictions, and forecast sensitivity.
+
+\subsection{Policy Outcomes}
+\label{subsubsec:results-policy-comparison}
+
+The comparison contains 630 executions across 18 scenarios and seven policies.
+All audit and single-active invariant reports passed. Table~\ref{tab:stage3-policy-outcomes}
+summarizes the observations. Appendix~\ref{app:stage3-detail} reports every
+scenario's mean latency and 95\% confidence interval.
+
+In 14 scenarios, the paired 95\% confidence intervals support lower mean
+latency for proactive aware than for static. Static had lower mean latency
+under oscillating demand. Reactive aware had lower mean latency than reactive
+free during short bursts, and proactive aware had lower mean latency than
+proactive free in the pre-peak lull. Table~\ref{tab:stage3-paired-outcomes}
+summarizes the observed means and paired comparisons across all 18 scenarios.
+The following subsections examine the demand patterns behind these outcomes.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Scenario counts for three policy comparisons. A and B identify the
+    policies in each row. The first count uses observed mean latency. The final
+    three classify the pointwise 95\% interval of the paired A-minus-B
+    difference across five seeds and sum to 18.}
+  \label{tab:stage3-paired-outcomes}
+  \begin{tabularx}{\textwidth}{@{}XXrrrr@{}}
+    \toprule
+    Policy A & Policy B & \shortstack{A has lower\\mean} &
+      \shortstack{Interval\\favors A} & \shortstack{Interval\\favors B} &
+      \shortstack{Direction\\unresolved}\\
+    \midrule
+    Proactive aware & Static & 15 & 14 & 1 & 3\\
+    Reactive aware & Reactive free & 6 & 4 & 8 & 6\\
+    Proactive aware & Proactive free & 15 & 1 & 1 & 16\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\input{tables/stage3-policy-summary-table}
+
+\subsection{Placement under Sustained Demand Shifts}
+\label{subsec:results-sustained-shifts}
+
+In the abrupt EU--US shift (03), proactive placement moves before the demand
+transition, while reactive placement follows it
+(Figure~\ref{fig:stage3-shift-timeline}). Proactive aware's mean latency was
+14.84~ms per offer, compared with 30.69~ms for reactive aware and 72.24~ms
+for static. Its paired improvement over reactive aware was 15.85~ms.
+Over static it was 57.40~ms. Table~\ref{tab:stage3-selected-paired-ci} in
+Appendix~\ref{app:stage3-detail} reports the paired confidence intervals.
+
+The timelines show all five seeds. Each policy has five closely spaced rows,
+in seed order from top to bottom. An open circle marks relocation start and a
+square marks completion. Color identifies the destination. Times are relative
+to scheduled traffic start, including negative times for setup moves.
+Appendix~\ref{app:stage3-timelines} contains the remaining scenarios.
+
+\begin{figure}[htbp]
+  \centering\includegraphics[width=\linewidth]{figures/stage3/03.pdf}
+  \caption{Scenario 03: abrupt EU--US demand shift, with all five seeds per policy.}
+  \label{fig:stage3-shift-timeline}
+\end{figure}
+
+The proactive-aware improvement over reactive aware also appeared in the
+gradual EU--US shift (04), abrupt three-cluster journey (05), write-heavy
+shift (08), low-rate shifts (11, 13), and gradual three-cluster journey (17):
+the paired 95\% confidence intervals support lower mean latency for
+proactive aware in each case. In the three-object scenario
+(09), both policies substantially improved on static. Proactive aware
+averaged 19.53~ms and reactive
+aware 17.54~ms. Proactive aware was higher by 1.99~ms on average.
+The paired confidence interval leaves the direction of the difference unresolved.
+
+\subsection{Placement under Transient Demand}
+\label{subsec:results-transient-demand}
+
+For the 20-second US burst over sustained EU demand (12), aware policies
+stay in EU while free policies make round trips
+(Figure~\ref{fig:stage3-burst-timeline}). Reactive aware averaged 32.64~ms
+per offer, compared with 117.12~ms for reactive free. Its paired improvement
+was 84.47~ms. For three repeated short bursts
+(14), the corresponding means were 50.33 and 205.77~ms, a paired improvement
+of 155.44~ms. Table~\ref{tab:stage3-selected-paired-ci} in
+Appendix~\ref{app:stage3-detail} reports the paired confidence intervals
+for these burst comparisons and the oscillating-demand and lull comparisons below.
+
+\begin{figure}[htbp]
+  \centering\includegraphics[width=\linewidth]{figures/stage3/12.pdf}
+  \caption{Scenario 12: aware policies stay during the short burst. Free
+    policies relocate. All five seeds are shown.}
+  \label{fig:stage3-burst-timeline}
+\end{figure}
+
+In the short burst, proactive free averaged 30.54~ms and proactive aware 32.21~ms.
+Free was lower by 1.67~ms. In repeated bursts,
+aware's estimated improvement was 10.19~ms. Its paired 95\% confidence
+interval spans both a latency increase and a reduction,
+leaving the direction of the difference unresolved.
+
+Extending the burst to 30 seconds (19) prompted aware-policy round trips.
+Proactive aware averaged 35.22~ms, compared with 75.99~ms for reactive aware.
+Its improvement over static was 5.27~ms. In oscillating demand (06), proactive aware
+instead averaged 68.58~ms against static's 57.25~ms. Static was lower by
+11.33~ms.
+
+\subsection{Cutover Timing and Request Exposure}
+\label{subsec:results-lull-timing}
+
+In the pre-peak lull (15), proactive aware schedules its relocation earlier
+than proactive free, placing the cutover in a lower-demand interval
+(Figure~\ref{fig:stage3-lull-timeline}). Aware averaged 8.70~ms per offer,
+compared with 18.40~ms for free. The paired improvement was 9.71~ms.
+Both policies selected the same destination. Four aware cutovers finished
+before the demand rebound at 170~s. The fifth finished at 170.65~s and
+exposed 43 offers, compared with 3--5 offers in the other four runs.
+The free-policy cutovers exposed 135--197 offers.
+
+\begin{figure}[htbp]
+  \centering\includegraphics[width=\linewidth]{figures/stage3/15.pdf}
+  \caption{Scenario 15: proactive-aware cutovers occur during the pre-peak
+    lull. Proactive-free cutovers occur later. All five seeds are shown.}
+  \label{fig:stage3-lull-timeline}
+\end{figure}
+
+Offers in Table~\ref{tab:stage3-cutover-offers} in
+Appendix~\ref{app:stage3-detail} are assigned by scheduled
+arrival within the source-logged downtime interval. In the post-peak trough (16), both
+proactive variants instead moved before traffic and had similar means:
+4.41~ms for free and 4.21~ms for aware. Their paired 95\% confidence
+interval leaves unresolved which variant has lower mean latency.
+
+\subsection{Shared-Deployment and Tail Costs}
+\label{subsec:stationary-object-results}
+
+In scenario~09, object~9 remained in EU with steady EU demand while objects~10
+and~11 followed demand shifts to US and AP. Under proactive aware, the moving
+objects' mean latencies fell from 86.03 to 14.37~ms and from 92.94 to 22.25~ms,
+respectively, compared with static placement. The stationary object's mean
+latency rose from 5.06 to 21.96~ms, and its average run-level p99 rose from
+13.84 to 329.70~ms. Table~\ref{tab:stage3-objects} reports the per-object
+means and confidence intervals across five seeds. Request-level timing places
+most of the stationary object's additional latency in the interval between
+execution completion at the node and client completion.
+Section~\ref{sec:stationary-object-discussion} examines this response-path
+effect and its implications for evaluating relocation across objects.
+
+\paragraph{Relocation duration and tails.}
+\label{par:stage3-static-tail}
+
+\input{sections/stage3-duration-findings}
+
+\subsection{Cumulative Latency and Payback}
+\label{subsec:payback-results}
+
+Figure~\ref{fig:stage3-break-even} shows cumulative client-latency differences
+for paired runs. Thin curves are individual seeds. The thick curve is their
+mean and the band is a pointwise 95\% confidence interval. Positive debt
+favors the reference policy. Offers are grouped by scheduled arrival, retaining
+their eventual outcome and timeout penalty.
+
+The abrupt-shift comparison accumulates a sustained advantage over static,
+whereas reactive free's short-burst round trip leaves it behind reactive
+aware. In the longer burst, proactive aware's final improvement over static
+is smaller and more variable. Scheduling in the lull produces a consistent
+end-of-trace gain over proactive free. These comparisons distinguish
+transient crossings from benefits retained after the return move.
+
+\begin{figure}[htbp]
+  \centering\includegraphics[width=\linewidth]{figures/stage3/break-even.pdf}
+  \caption{Cumulative latency debt across five paired seeds. Thin lines show
+    seeds. The thick line and shaded band show the mean and pointwise 95\%
+    confidence interval. Positive values favor the second policy.}
+  \label{fig:stage3-break-even}
+\end{figure}
+
+The direct free/aware comparisons show a larger reactive advantage from
+avoiding repeated bursts than a proactive advantage
+(Figure~\ref{fig:stage3-break-even-aware-free}). For proactive placement,
+the final paired 95\% confidence intervals leave unresolved which pricing
+variant has lower cumulative latency debt in both repeated and longer bursts.
+
+\begin{figure}[htbp]
+  \centering\includegraphics[width=\linewidth]{figures/stage3/break-even-aware-free.pdf}
+  \caption{Free-minus-aware cumulative latency debt across five paired seeds.
+    Positive values favor aware. Bands are pointwise 95\% confidence intervals.}
+  \label{fig:stage3-break-even-aware-free}
+\end{figure}
+
+\subsection{Predicted and Measured Latency of the Offline Planner}
+\label{subsubsec:oracle-validation}
+
+Proactive aware achieves a lower median scenario mean latency than the
+offline planner (Table~\ref{tab:stage3-policy-outcomes}). The paired 95\%
+confidence intervals for differences in mean latency per offered request
+support lower latency for proactive aware in seven scenarios. They also support lower latency
+for the offline planner than for reactive aware in thirteen scenarios. For each
+comparison, the remaining intervals leave the direction unresolved.
+The offline planner optimizes predicted RTT and cutover waiting over the full demand
+trace.
+
+Table~\ref{tab:stage3-oracle-validation} compares its saved prediction,
+replays using observed relocation times, and measured latency in the flash
+crowd (07) and longer remote burst (19), each over five seeds. In each run,
+the offline planner plans and completes an EU--US--EU round
+trip during traffic. Proactive aware completes the same round trip with lower
+measured latency. Its return fence falls after the US burst ends at 150~s in
+every seed, whereas the offline planner fences before the burst ends
+(Table~\ref{tab:stage3-oracle-cutovers}).
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Predicted, replayed, and measured latency in two scenarios. Entries are
+    five-seed means in ms per offered request. Replays retain the offline planner's
+    sampled demand, RTTs, and independent-request waiting formula, replacing
+    only move starts or cutover windows with source-logged times.}
+  \label{tab:stage3-oracle-validation}
+  \begin{tabularx}{\textwidth}{@{}Xrr@{}}
+    \toprule
+    Cost / outcome & Flash crowd (07) & Longer burst (19)\\
+    \midrule
+    Saved model prediction & 19.73 & 21.42\\
+    Replay: actual starts, fixed durations & 19.78 & 21.48\\
+    Replay: actual fencing and readiness & 46.81 & 43.90\\
+    Measured offline planner & 70.11 & 58.40\\
+    Measured proactive aware & 31.97 & 35.22\\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+In both scenarios, the offline planner plans the outbound cutover to finish near the
+start of the US burst and the return cutover to begin near its end. Each
+cutover window spans admission fencing at the source through readiness at
+the destination. Table~\ref{tab:stage3-oracle-cutovers} reports the observed
+times. Replaying the actual move starts while retaining the estimated
+durations raises predicted latency from 19.73 to 19.78~ms in scenario~07
+and from 21.42 to 21.48~ms in scenario~19
+(Table~\ref{tab:stage3-oracle-validation}).
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Actual cutover times in seconds from scheduled traffic start:
+    median [minimum, maximum] across five seeds. Fencing and readiness bound
+    the source-logged downtime stage. The US burst spans 120--150~s in both
+    scenarios.}
+  \label{tab:stage3-oracle-cutovers}
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lllrr@{}}
+    \toprule
+    Scenario & Move & Policy & Fencing & Readiness\\
+    \midrule
+    07 & EU--US & Offline planner & 116.14 [115.88, 116.46] & 118.76 [118.09, 119.55]\\
+    07 & EU--US & Proactive aware & 117.41 [117.21, 117.91] & 120.30 [119.79, 121.01]\\
+    07 & US--EU & Offline planner & 148.76 [148.50, 149.03] & 151.31 [150.92, 152.10]\\
+    07 & US--EU & Proactive aware & 154.04 [153.87, 155.47] & 156.59 [156.42, 159.12]\\
+    \midrule
+    19 & EU--US & Offline planner & 116.12 [115.53, 116.58] & 118.97 [118.10, 119.55]\\
+    19 & EU--US & Proactive aware & 117.71 [116.57, 118.09] & 120.49 [119.00, 121.24]\\
+    19 & US--EU & Offline planner & 149.08 [148.77, 149.20] & 152.05 [151.46, 152.68]\\
+    19 & US--EU & Proactive aware & 154.25 [153.26, 155.29] & 156.70 [155.64, 158.34]\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+All observed offline-planner moves in these two scenarios complete sooner
+than estimated, while downtime varies around its estimate. Outbound readiness
+occurs before the US burst begins, and return fencing occurs before it ends.
+Replaying the observed fencing and readiness windows raises predicted latency
+and closes more than half of the prediction-to-measurement gap in both
+scenarios (Table~\ref{tab:stage3-oracle-validation}).
+
+Proactive aware fences the return at median times of 154.04~s in scenario~07
+and 154.25~s in scenario~19, about five seconds later than the offline planner
+and after the burst ends at 150~s. Its median outbound readiness
+times, 120.30 and 120.49~s, also fall closer to the burst's start than the
+offline planner's 118.76 and 118.97~s.
+Section~\ref{sec:cost-model-limitations} discusses the prediction errors and
+possible sources of the remaining gap.
+
+\subsection{Proactive-Policy Sensitivity}
+\label{subsec:results-forecast-sensitivity}
+
+Across 400 sensitivity executions, all 11{,}688{,}000 offers succeeded and
+all audit and single-active checks passed. Completed destination sequences
+were identical to those of the perfect-forecast reference in 395 executions. The five deviations
+added moves: three proactive-free reversals in the gradual shift and two
+proactive-aware round trips in the short burst.
+
+Figure~\ref{fig:stage3-forecast-leads} shows errors reconstructed from recorded query
+indices and seeds. At amplitude error $q_a=0.8$, rate RMSE grew from
+7.08 requests/s at 10~s lead to 18.00 at 110~s. At phase error $b=0.8$,
+mean absolute offset reached 12.25~s at 110~s. Phase error concentrates
+rate error near demand transitions.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/stage3/forecast-error.pdf}
+  \caption{Reconstructed per-cluster forecast error by forecast lead.
+    Columns separate amplitude, phase, and combined error. Rows show rate
+    MAE, rate RMSE, and mean absolute phase offset. Error magnitude is $q_a$
+    in the first column, $b$ in the second, and their shared value in the third.
+    Values are pooled across 50 runs per condition, weighted by forecast-sample
+    counts. Different recorded query coverage affects the values.}
+  \label{fig:stage3-forecast-leads}
+\end{figure}
+
+\label{subsubsec:results-forecast-error}
+
+Paired pointwise 95\% confidence intervals support higher mean latency per
+offer with noisy forecasting than with perfect forecasting in 13 of 80
+tested configurations. The remaining 67 comparisons leave the direction
+of the latency difference unresolved
+(Section~\ref{subsubsec:evaluation-policy-comparison}).
+
+The abrupt shift illustrates timing sensitivity with unchanged destinations:
+proactive aware at phase error 0.4 averaged 20.97~ms per offer, a paired
+increase of 6.13~ms over perfect forecasting, while all 80 noisy
+executions retained their destination sequences. In the gradual shift,
+proactive free at amplitude error 0.8 made five moves in one seed and three
+in another, against one in each perfect reference. Its mean was 40.39~ms,
+a paired increase of 10.06~ms.
+
+Proactive aware stayed in EU in 38 of 40 noisy short-burst runs. One seed
+made round trips at amplitude errors 0.4 and 0.8. At 0.8, mean latency was
+34.54~ms, exceeding static by 2.02~ms: the sole noisy configuration
+whose paired pointwise 95\% confidence interval supports higher mean
+latency than static. Proactive free's eight
+short-burst settings all had higher means than perfect forecasting, with the paired 95\% confidence intervals leaving the direction of the
+latency difference unresolved in all eight settings.
+
+Figures~\ref{fig:stage3-forecast-free} and~\ref{fig:stage3-forecast-aware}
+show every setting. Appendix~\ref{app:stage3-forecast-outcomes} gives all 80
+means, paired differences, and tested levels whose intervals lie wholly above
+a reference.
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\linewidth,height=0.85\textheight,keepaspectratio]{figures/stage3/forecast-proactive-free.pdf}
+  \caption{Proactive free across amplitude, phase, and combined error settings.
+    Points and error bars show five-run means and pointwise 95\% confidence
+    intervals. Zero is the five-seed perfect reference. Horizontal lines are
+    five-run reference means. Comparisons in the text use paired differences.}
+  \label{fig:stage3-forecast-free}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\linewidth,height=0.85\textheight,keepaspectratio]{figures/stage3/forecast-proactive-aware.pdf}
+  \caption{Proactive aware under the same five scenarios and error settings.
+    Error bars show pointwise 95\% confidence intervals over five runs.
+    Horizontal lines show the paired reference policies' five-run means.}
+  \label{fig:stage3-forecast-aware}
+\end{figure}

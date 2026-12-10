@@ -1,0 +1,14 @@
+version: 1
+name: recovery-response-diagnostic
+description: Diagnostic pause-duration sweep; not a repetition of the controlled PostgreSQL-tail recovery experiment.
+duration: 110s
+workloads:
+  - name: recovery-object
+    object: {kind: benchmark, id: 1600, placement_hint: eu}
+    methods: {read: 1, write: 0}
+    initial_state_size: 1048576
+    mutation_size: 4096
+    regions:
+      eu: [{at: 0s, rps: 0}]
+      us: [{at: 0s, rps: 10}]
+      ap: [{at: 0s, rps: 0}]

@@ -1,0 +1,318 @@
+\label{sec:background}
+
+This chapter introduces the execution, durability, and coordination concepts
+used by the ownership and placement protocols.
+
+\section{Cloud Infrastructure}
+
+Public cloud infrastructure can be grouped into geographic regions, each containing
+availability zones connected by low-latency regional networks~\cite{google_regions_zones_2026}.
+A \emph{cluster} in this thesis comprises the application services and local
+durability infrastructure within one region. Inter-cluster relocation crosses
+the wide-area network (WAN). Movement between nodes of one cluster stays within
+the region.
+
+This thesis assumes that a global routing layer directs each user request to the
+closest healthy cluster through its cluster gateway. Global load
+balancing and anycast can provide regional routing~\cite{google_cloud_load_balancing_2026}.
+Latency-based DNS services such as Amazon Route~53 select regional endpoints
+using latency measurements and can incorporate configured health
+checks~\cite{route53_latency_2026,route53_health_selection_2026}. Regional
+load balancing then selects a service endpoint~\cite{eisenbud_maglev_2016}.
+In this system, the cluster
+gateway distributes requests among the cluster's nodes. The receiving node
+resolves the requested object's placement and either invokes its local runtime
+or forwards the request to the assigned host, which may be in another cluster.
+Figure~\ref{fig:regional-proximity-routing} shows the selection of a
+cluster followed by a node within that cluster. The selected ingress cluster also supplies a coarse
+signal of geographic demand.
+
+\input{diagrams/regional-proximity-routing}
+
+\section{Stateful Objects}
+\label{subsec:stateful-single-active-objects}
+
+The actor model represents computation as independent entities that encapsulate
+state and process messages without shared-memory access. An actor may update its
+private state, send messages, and create other actors in response to a message.
+
+Virtual actor systems add stable logical identities whose activations are
+created and removed by the runtime~\cite{orleans}. A \emph{stateful object} combines this
+location-transparent identity and actor-style execution with durable state.
+Its working state resides on the same machine as the application code that
+uses it. In the system developed here, durable backing storage is provided
+within the same cluster. Its \emph{activation} serializes all operations, including reads,
+while different objects execute independently. Each object is therefore a
+separate unit of coordination and placement.
+
+It is impractical to ensure that only one process or state copy physically
+exists in a distributed system. A failed or partitioned machine may continue
+running, and an old location may retain durable state after relocation.
+Single-active systems therefore enforce logical exclusivity: at most one
+activation has authority to make operations externally observable through
+responses or committed effects. A stale activation may perform internal
+computation only if it cannot release a response or commit an effect that would
+enter the object's history.
+
+For one object, serial execution establishes a total order over admitted
+operations. If exclusive serving authority is preserved, completed responses
+respect that order, and required state changes are durable before their results
+become visible, the operations form one \emph{linearizable} history. Each
+operation then appears to take effect at one instant between its invocation and
+response, and the total order respects real-time precedence.
+
+Cloudflare Durable Objects and Rivet Actors are production examples of the
+broader stateful-object model~\cite{cloudflare_rules_2026,noauthor_architecture_2026}.
+Cloudflare documents single-threaded execution with possible request
+interleaving across asynchronous operations. Input and output gates protect
+storage operations and delay outgoing messages until writes
+complete~\cite{cloudflare_rules_2026}. Global uniqueness is enforced when a new
+event starts and when storage is accessed. After replacement during a network
+partition or software update, an older event that avoids storage may continue
+without detecting the replacement~\cite{cloudflare_uniqueness_2026}. The
+exclusive-serving invariant in this thesis also covers such ongoing execution.
+
+Rivet motivates globally named actors with colocated state. Its
+architecture description permits parallel promises and application-managed
+concurrency control. However, it does not establish serial execution of every
+operation or exclusive observable execution through
+failures~\cite{noauthor_architecture_2026}, both of which are requirements of
+the object model this thesis uses.
+
+The object is the unit of execution, ownership, and relocation. Operations on
+different objects do not form a shared atomic transaction. An invocation that
+times out after admission may already have changed durable state. Retrying it
+is a new operation unless the application supplies idempotency or deduplication.
+A rejection before admission, by contrast, means it did not execute. External
+side effects of object code require their own coordination mechanism.
+
+\section{Local State and Durable Execution}
+\label{subsec:resident-state-durable-execution}
+
+The object model distinguishes \emph{working state} from \emph{durable state}.
+Working state is resident at the activation and is accessed directly by object
+code. Durable state allows a new activation to reconstruct that working state
+after shutdown or failure. When execution and durability are colocated in one
+cluster, a read can be served entirely from resident state and a write can
+persist its changes without inter-cluster communication. Shared-state FaaS
+systems incur network round trips when functions access shared
+state~\cite{laigner_transactional_2025}. These accesses may remain within one
+region.
+
+An \emph{output gate} releases responses in operation order after their
+required changes are durable. Reads wait for preceding writes even when
+execution and persistence are pipelined. A committed change remains in the
+history if failure prevents its response from reaching the client, leaving
+that invocation's outcome uncertain.
+
+Figure~\ref{fig:object-output-gate} shows how the runtime enforces this gate
+outside the object code.
+
+\input{diagrams/object-output-gate}
+
+This persistence guarantee extends linearizability across failures and is
+commonly called \emph{durable linearizability}~\cite{izraelevitz_linearizability_2016}.
+Completed operations remain in the linearizable history after recovery, while
+an operation interrupted before returning may or may not have taken effect. In
+this object model, every committed mutation batch belongs permanently to one
+canonical sequence. Successive durable states are therefore prefixes of that
+sequence. Similar output-gating principles are used by
+Durable Objects to combine in-memory execution with durable
+storage~\cite{noauthor_zero-latency_2024}.
+
+An ordered log of mutation batches and a checkpoint at a known sequence
+suffice to reconstruct an activation. Recovery replays the contiguous suffix
+after the checkpoint. Storage-level deduplication makes repeated batch appends
+safe. Application-request deduplication requires its own operation identifiers.
+
+Regional durability services commonly replicate data across machines or AZs.
+For example, the Aurora architecture distributes storage across three AZs
+and requires a write quorum before acknowledging durability~\cite{verbitski_aurora_2017}.
+This protects against failures inside the region without adding a WAN round trip to each
+write. It does not by itself preserve data after permanent loss of the entire
+region. Cross-region synchronous replication can provide that stronger failure
+coverage, but places WAN communication on the write path, as illustrated by
+Spanner's geographically distributed synchronous replication~\cite{corbett_spanner_2013}. Asynchronous
+replication avoids that latency at the cost of a nonzero recovery point after a
+regional failure.
+
+\section{Consensus, Coordination and Leases}
+
+A \emph{control plane} is the part of a distributed system that coordinates
+its components and their responsibilities. In this system, it maintains the
+authoritative record of which runtimes participate (membership) and which
+runtime is assigned to serve each object (placement). These records allow
+nodes to agree on where an object's requests should be executed.
+The distributed key-value database etcd uses the consensus protocol Raft to
+replicate an ordered command log across a majority of its
+members. A group of $2f+1$ members tolerates $f$ unavailable members~\cite{ongaro_consensus_2014}.
+Its linearizable reads and conditional transactions let participants inspect
+metadata and commit an assignment only while its preconditions still hold~\cite{etcd_api_2026}.
+Concurrent proposals based on the same prior state therefore cannot both win.
+
+A lease is a time-limited grant from an authority to a client. The client keeps
+the lease valid by renewing it before its time-to-live elapses. If renewal
+stops, the lease expires and the authority treats the grant as ended.
+Etcd allows records in its key--value database to be attached to such a lease.
+Clients renew the lease through keep-alive requests. When it expires, etcd
+automatically deletes all attached records~\cite{etcd_api_2026}. This mechanism
+ties the lifetime of membership and placement records to continued renewal.
+Figure~\ref{fig:etcd-architecture} shows a five-member etcd group continuing to
+process these operations with two members unavailable. The leader and two
+responding followers form the required majority of three members.
+
+\input{diagrams/etcd-architecture}
+
+A lease permits local actions for a bounded interval without consulting the
+authority on every operation~\cite{chandra_paxos_2007,corbett_spanner_2013,davis_leaseguard_2026}.
+A crash, partition, overload, or delayed message can prevent renewal. Since
+expiration at the authority cannot stop a disconnected process, the holder
+must enforce its own conservative deadline.
+
+The grantor and holder measure that interval on different machines. A safe
+construction must account for message delay, clock-rate error, and local timing
+uncertainty so that the holder's local deadline precedes expiration at the
+grantor. Chubby uses such a conservative local timeout and assumes a bounded
+relative clock rate~\cite{burrows_chubby_nodate}.
+This thesis constructs the local deadline as
+\begin{equation}
+  t_{\mathrm{local}} = t_{\mathrm{request}} + \mathrm{TTL} - \epsilon,
+\end{equation}
+where $t_{\mathrm{request}}$ is sampled before the grant or renewal request and
+$\mathrm{TTL}$ is the returned remaining lease duration. The holder measures
+elapsed time across pauses. The safety margin $\epsilon$ must cover the assumed
+bounds on relative clock-rate error and lease-duration uncertainty, as stated
+in Assumption~\ref{ass:lease-timing}. Response delay consumes part of the local
+interval. A successful renewal advances the deadline, and a failed renewal
+leaves the earlier deadline unchanged.
+
+\input{diagrams/lease-timeline}
+
+Calls to a consensus-backed service can have ambiguous outcomes. A
+client may time out after a transaction commits but before receiving its result.
+Without a response, the client cannot determine whether the transaction committed. Clients must
+use an idempotent operation or reread durable state before deciding whether to
+repeat it.
+
+\section{Fencing Tokens}
+\label{subsec:stale-location-mappings}
+
+Each request identifies its target object by a name that stays the same when
+the object moves. The receiving node uses the control plane's placement record
+to find the address of the runtime assigned to serve that object. It can cache
+this address locally to route later requests without repeating the lookup.
+After relocation, a cached address may still point to the previous runtime,
+and requests already in flight may still arrive there. A former owner may
+therefore continue receiving requests long after reassignment. Cache expiry, invalidation,
+and forwarding improve reachability. The receiving runtime must independently
+validate serving authority.
+
+A common protection is a \emph{fencing token}: an authority issues a
+monotonically increasing generation whenever ownership changes. Operations carry
+the generation under which they were issued, and a protected resource rejects a
+generation older than one it has already accepted. Fencing
+prevents the old holder from making further protected effects even if that
+holder resumes after a pause or partition.
+
+Fencing only the durable write path is insufficient when an old process can
+answer reads from private local state. Such a read may return a history prefix
+that predates operations already completed by a successor. A single-active
+model therefore also needs time-bounded serving authority: before a successor
+can become authoritative, the preceding holder must have given up its authority
+or its safe local lease interval must have ended. Leases and generations solve
+different parts of the problem. The lease bounds how long a disconnected holder
+may continue serving locally. The generation lets other components identify and
+reject stale operations after ownership advances.
+
+\section{Relocation Mechanics}
+
+Relocation changes the execution and data location associated with a stable
+logical identity. Three concerns must be coordinated: capturing the state after
+all operations admitted at the source have completed, making that state
+available to the destination, and transferring serving authority while
+redirecting requests.
+State transfer and authority transfer are distinct.
+A complete destination copy should not by itself authorize serving, while changing
+the routing destination should not be treated as confirmation that the required
+state is ready.
+
+Migration literature describes three principal approaches to move
+state~\cite{live-migration}. \emph{Stop-and-copy} suspends the source before
+capturing and transferring its final state. Its simple cutover boundary avoids
+concurrent modification during transfer, but interruption grows with the amount
+of state and the time needed to start the destination. \emph{Pre-copy} transfers
+state while the source continues to serve, tracks pages or records dirtied in
+the meantime, and sends a final delta after suspension. This reduces downtime
+when the dirtying rate is sufficiently low, at the cost of sending some state
+more than once. \emph{Post-copy} transfers a minimal execution state first,
+resumes at the destination, and fetches missing state on demand. It shortens the
+initial pause but makes execution depend on both locations until transfer
+finishes and complicates recovery if either side fails.
+
+Figure~\ref{fig:migration-strategies} contrasts where the three approaches place
+their transfer work relative to source and destination execution.
+
+\input{diagrams/migration-strategies}
+
+Single-owner relocation permits an interval with no serving owner while
+authority transfers from source to destination. Application-visible
+interruption can include stopping new requests at the source, draining admitted work,
+checkpoint creation, ownership coordination, data transfer, integrity checks,
+destination initialization, and routing convergence. Checkpoint size, update
+rate, available bandwidth, and inter-location latency influence different parts
+of this interval. Requests arriving during cutover may queue, fail, time out, or
+be retried. The resulting backlog can keep latency elevated after service
+resumes.
+
+Figure~\ref{fig:single-active-interruption} shows which preparation work can
+overlap source service and which work contributes to the cutover interruption.
+
+\input{diagrams/single-active-interruption}
+
+\section{Dynamic Placement Policies}
+
+Dynamic placement is an online decision problem: requests arrive over time, and
+their future locations may be uncertain when the current placement is chosen. Let
+the available clusters be the states of the decision problem. Serving a
+request incurs an access cost determined by the request's origin and the chosen
+cluster, while changing cluster incurs a movement cost. The objective is to
+minimize cumulative access and movement cost over the request sequence. This is
+an instance of a metrical task system when movement costs form a metric~\cite{borodin_optimal_1992,black_competitive_1989}.
+
+Figure~\ref{fig:metrical-task-system} represents candidate placements as states.
+At each step, the policy pays both the access cost at the selected state and any
+movement cost from the previous state.
+
+\input{diagrams/metrical-task-system}
+
+Geographic demand can be approximated from request origins, measured network
+latencies, or application-provided location signals. Aggregating observations
+over time produces a demand profile. Given a network-cost matrix, a policy can
+estimate the access cost of placing an object at each candidate location. The
+movement term may represent transferred bytes, consumed bandwidth, monetary
+cost, service interruption, or a weighted combination of these effects.
+
+A \emph{no-relocation} or static policy chooses a location once and does not
+reconsider it. A \emph{reactive} policy uses recent observations, for example
+counts or rates in a sliding or tumbling window. A \emph{proactive} policy
+forecasts future demand from earlier observations or external signals and can
+initiate movement before the predicted demand arrives. Nomad's policy layer
+compares migration cost with predicted future benefit~\cite{tran_online_2011}.
+
+Responding to every apparent improvement can cause \emph{oscillation}: repeated
+movement between locations as demand fluctuates around a decision boundary.
+Observation windows aggregate requests over a chosen interval, reducing the
+influence of brief bursts on the estimated demand profile. A demand threshold
+can require a minimum number of requests from a candidate cluster within that
+interval before the policy proposes relocation. Hysteresis uses a stronger condition to move than to stay
+and a cooldown forbids another move for a period after one completes. These
+mechanisms trade responsiveness for placement stability. Longer observation
+windows retain older demand in the placement decision, as in Akkio's scoring
+over a configurable access history~\cite{annamalai_sharding_2018}.
+Higher request-count thresholds require more accesses before migration, reducing
+relocations for visits with few accesses while delaying the benefit of local access after a
+sustained shift in demand~\cite{tran_online_2011}.
+
+The placement policy and the relocation mechanism have separate
+responsibilities. A policy proposes a destination based on performance and cost. The relocation mechanism determines whether and how that proposal can be
+executed safely.

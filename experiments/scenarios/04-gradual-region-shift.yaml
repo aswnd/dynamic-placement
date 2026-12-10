@@ -1,0 +1,24 @@
+version: 1
+name: gradual-region-shift
+description: Demand moves linearly from EU to US, testing behavior while neither region changes abruptly.
+duration: 10m
+workloads:
+  - name: benchmark-4
+    object: {kind: benchmark, id: 4, placement_hint: eu}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu:
+        interpolation: linear
+        rate:
+          - {at: 0s, rps: 60}
+          - {at: 2m, rps: 60}
+          - {at: 7m, rps: 0}
+      us:
+        interpolation: linear
+        rate:
+          - {at: 0s, rps: 0}
+          - {at: 2m, rps: 0}
+          - {at: 7m, rps: 60}
+      ap: [{at: 0s, rps: 0}]

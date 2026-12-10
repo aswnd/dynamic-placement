@@ -1,0 +1,20 @@
+version: 1
+name: lull-before-remote-peak
+description: A low-demand lull precedes a persistent US shift, with an EU rebound between the lull and the shift; probes relocation timing.
+duration: 8m
+workloads:
+  - name: benchmark-15
+    object: {kind: benchmark, id: 15, placement_hint: eu}
+    methods: {read: 0.8, write: 0.2}
+    initial_state_size: 16777216
+    mutation_size: 4096
+    regions:
+      eu:
+        - {at: 0s, rps: 60}
+        - {at: 120s, rps: 2}
+        - {at: 170s, rps: 60}
+        - {at: 180s, rps: 0}
+      us:
+        - {at: 0s, rps: 0}
+        - {at: 180s, rps: 60}
+      ap: [{at: 0s, rps: 0}]

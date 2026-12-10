@@ -1,0 +1,19 @@
+\begin{table}[htbp]\centering\small
+\caption{Selected phase mean latencies per offer, with pointwise 95\% intervals across five seeds. Windows use scheduled arrival times relative to traffic start.}
+\label{tab:stage3-regional-phases}
+\begin{tabular}{@{}lllr@{}}\toprule
+Scenario / window (s) & Policy & Ingress & Mean ms [95\% CI]\\\midrule
+03 / 180--480 & Static & US & 112.52 [112.24, 112.80]\\
+03 / 180--480 & Reactive aware & US & 45.74 [41.93, 49.56]\\
+03 / 180--480 & Proactive aware & US & 4.30 [4.15, 4.44]\\
+12 / 120--140 & Reactive free & US & 450.32 [399.24, 501.41]\\
+12 / 120--140 & Reactive aware & US & 152.88 [150.34, 155.41]\\
+12 / 120--140 & Proactive free & US & 22.10 [20.79, 23.42]\\
+15 / 120--170 & Proactive free & ALL & 3.34 [3.08, 3.60]\\
+15 / 120--170 & Proactive aware & ALL & 96.13 [62.18, 130.09]\\
+15 / 170--180 & Proactive free & ALL & 596.17 [521.61, 670.72]\\
+15 / 170--180 & Proactive aware & ALL & 149.53 [64.89, 234.16]\\
+19 / 120--150 & Reactive aware & US & 140.27 [135.10, 145.45]\\
+19 / 120--150 & Proactive aware & US & 22.26 [13.66, 30.86]\\
+\bottomrule\end{tabular}
+\end{table}

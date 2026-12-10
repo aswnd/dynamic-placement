@@ -1,0 +1,40 @@
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      x=2.5cm,y=1.2cm,
+      plan state/.style={circle,draw=diagramline,fill=white,minimum size=6mm,inner sep=0pt},
+      plan chosen state/.style={plan state,fill=diagramblue,very thick},
+      plan stay/.style={-{Latex[length=1.8mm]},draw=diagramline!55,thin,shorten >=4pt,shorten <=4pt},
+      plan path/.style={-{Latex[length=2.2mm]},draw=blue!65!black,very thick,shorten >=4pt,shorten <=4pt}
+    ]
+    \foreach \region/\row/\label in {eu/2/EU,us/1/US,ap/0/AP} {
+      \node[anchor=east,font=\small] at (-0.25,\row) {\label};
+      \foreach \i in {0,1,2,4} {
+        \node[plan state] (\region\i) at (\i,\row) {};
+      }
+      \foreach \i/\j in {0/1,1/2} {
+        \draw[plan stay] (\region\i) -- (\region\j);
+      }
+      \node[font=\small] at (3,\row) {$\cdots$};
+    }
+    \node[font=\small] at (0,2.65) {$t_0$};
+    \node[font=\small] at (1,2.65) {$t_1$};
+    \node[font=\small] at (2,2.65) {$t_2$};
+    \node[font=\small] at (4,2.65) {$t_j$};
+    \foreach \vertex in {eu0,eu1,us2} {
+      \node[plan chosen state] at (\vertex) {};
+    }
+    \draw[plan path] (eu0) -- (eu1);
+    \draw[plan path] (eu1) --
+      node[sequence label,above,pos=0.56] {move} (us2);
+    \draw[decorate,decoration={brace,mirror,amplitude=4pt},draw=diagramline]
+      (2,-0.35) -- (4,-0.35)
+      node[midway,below=6pt,font=\scriptsize] {any continuation};
+  \end{tikzpicture}
+  \caption{An example placement path through the proactive policy's forecast.
+    The columns show forecast times on a 10-second grid, and each row
+    represents a candidate cluster. The highlighted path keeps the object
+    in EU for the first two intervals and completes a move to US at $t_2$.
+    Later steps can keep it in US or move it to another cluster.}
+  \label{fig:proactive-time-expanded-dag}
+\end{figure}

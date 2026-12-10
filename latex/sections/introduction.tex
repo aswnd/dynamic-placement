@@ -1,0 +1,199 @@
+\section{Motivation}
+\label{sec:motivation}
+
+Geo-distributed applications serve users across multiple geographical regions.
+Placing application services geographically close to users can reduce network latency, but
+the benefits depend on where the state required by those services resides.
+When requests from different regions access shared mutable state, the
+application must coordinate those accesses while limiting communication
+delays. The placement of state and the computation that operates on it is
+therefore a central concern in the design of such applications.
+
+Collaborative document editing illustrates the coordination requirements of
+applications serving geographically distributed users. When users in different
+cloud regions edit the same document, the application must coordinate their
+updates, preserve the resulting document state, and make changes visible with
+low latency. The document forms a coordination domain: operations on the same
+document affect shared state, whereas operations on independent documents can
+proceed concurrently. Similar coordination domains arise in chat rooms, game
+sessions, and inventory management.
+
+One approach distributes request processing across stateless service instances
+and coordinates shared state through a database or a separate service.
+Alternatively, each coordination domain can use a dedicated instance of its
+application code that maintains its working state locally and serializes access
+to it. This
+co-locates state with the application code responsible for ordering operations.
+
+\subsection*{The Stateful Object Model}
+
+The actor programming model offers a way to organize this coordination:
+independently addressable entities encapsulate private state and process
+incoming messages without sharing mutable memory~\cite{orleans}. A
+\emph{stateful object} adds persistent state and a stable, globally unique name.
+An application can give each document its own object, served by one resident
+\emph{activation} that processes all operations, including reads, serially.
+This gives the editors a common place to order changes and coordinate their
+interactions. An \emph{object runtime} is the software component on a server
+that hosts these activations and executes their requests.
+
+The activation keeps working state beside the code that uses it. Reads access
+resident memory, and writes are persisted within the same cluster
+before their results are returned. Different objects execute independently,
+allowing the application to scale across coordination domains while choosing
+each object's location separately.
+
+\subsection*{Latency-Aware Placement}
+
+Deploying object runtimes in geographically distributed clusters creates a placement
+choice for each activation. Requests from distant regions cross the wide-area
+network (WAN) to reach it, so that choice directly affects their latency.
+
+Measurements between Azure regions illustrate this effect. The median
+round-trip time from Germany West Central to East US is 94\,ms, compared with
+11\,ms from Germany West Central to West Europe~\cite{mbender-ms_azure_nodate}.
+The difference between these median RTTs is $83\,\mathrm{ms}$, or 88\%.
+For requests entering in Germany West Central, this illustrates the potential
+reduction in request/response network cost when an object is placed in West
+Europe. Individual requests may experience different savings.
+
+Fine-grained objects make it possible to choose that location independently for
+each coordination domain. If most editors of a document are in Europe, a
+European activation may serve them more quickly. If activity later shifts to
+North America, that placement may become costly. No one location is
+necessarily close to every user of a shared object, but the object can be
+placed near the current geographical concentration of its demand. That
+concentration can change over time. Examples include
+users moving geographically, device fleets changing location, and changes in
+the dominant participants of a shared document. Wire provides shared context
+stores for AI agents, analogous to shared documents. It reports that a store's
+creation location can differ from its callers' location, motivating placement
+near callers~\cite{wire_why_2026}.
+
+Cloudflare states that ``Durable Objects do not currently change
+locations after they are created''~\cite{noauthor_data_2026}. Rivet's architecture
+documentation states that actors cannot migrate across
+regions, while allowing moves between runners~\cite{noauthor_architecture_2026}.
+It also states that a Rivet actor key remains bound to its creation
+region even after the actor is destroyed~\cite{noauthor_architecture_2026}.
+Cloudflare lets applications influence initial placement through best-effort
+location hints~\cite{noauthor_data_2026}. Fixed regional placement can leave
+an object far from its demand when that demand later changes.
+This thesis therefore investigates how to relocate active objects closer to
+their demand.
+
+The cluster through which each request enters the system provides a coarse signal of
+where the object's demand originates. A system can aggregate these observations
+into a geographical demand profile and relocate the object as that profile
+changes. Current observations can drive reactive placement, while historical
+observations can be used to forecast demand for proactive placement.
+
+Moving an activation can improve locality, but transferring its state and
+serving authority may temporarily interrupt service. A placement policy should
+therefore move an object when the expected latency benefit justifies this
+disruption.
+
+The central argument of this thesis is that \emph{dynamic placement of
+single-active objects requires safe authority transfer, and pricing its
+interruption helps when it prevents short round trips or shifts the cutover
+into a lull}. The thesis develops an
+ownership protocol for safe relocation under stale routing and failures,
+measures the interruption costs of two handover mechanisms, and evaluates
+when interruption-aware placement improves on static placement or policies
+that do not price interruption.
+
+\section{Research Problem and Questions}
+\label{sec:research-problem}
+
+The system can observe where requests originate and how their geographical
+distribution changes over time. These observations allow it to choose object
+placements that reduce request latency as demand shifts.
+
+Each object requires a durable, linearizable history and exclusive serving
+authority for all operations, including reads. Placement changes must preserve
+these properties.
+
+This creates two coupled research problems. First, a relocation mechanism must
+transfer authority and state safely while limiting service interruption.
+Second, a placement policy must use observed or predicted geographical demand
+to choose beneficial moves without excessive relocation or disruption. The
+policy must account for both the expected latency benefit and the interruption
+caused by the handover mechanism.
+
+The thesis addresses the following research questions:
+
+\begin{enumerate}
+  \item How can globally named, single-active stateful objects be relocated and
+    recovered across geo-distributed clusters while preserving a linearizable object
+    history, exclusive serving authority, and acknowledged writes despite stale
+    routing information and crash failures?
+
+  \item What throughput and request latency does the system achieve during
+    normal operation, and what recovery time and application-visible
+    unavailability does it exhibit after runtime failure?
+
+  \item How do drain-then-reassign and pre-copy handover differ in relocation
+    duration and application-visible unavailability, and how are these outcomes
+    affected by object-state size, mutation rate, and offered load?
+
+  \item How do static, reactive, and proactive placement compare in request
+    latency, tail latency, relocation behavior, and
+    placement cost as the geographical distribution of demand changes?
+
+  \item How sensitive is proactive placement to errors in the predicted
+    magnitude and timing of geographical demand, and under what tested
+    conditions does it cease to outperform reactive or static placement?
+\end{enumerate}
+
+\section{Contributions}
+
+This thesis develops and evaluates a multi-cluster Go prototype. Its three
+contributions connect ownership safety, measured handover costs, and placement
+decisions:
+
+\begin{enumerate}
+  \item \textbf{An ownership protocol for safe authority transfer.}
+    An etcd-backed protocol preserves exclusive serving authority, including
+    for reads, despite stale routes and runtime failures. Runtime lease
+    continuity permits local request validation. An explicit handover fences
+    admissions, drains execution and persistence, and seals the source epoch
+    before reassignment. Persistence and recovery preserve the committed
+    history resumed by the new owner.
+
+  \item \textbf{Measured handover trade-offs.}
+    Experiments using the same workload and network settings compare
+    drain-then-reassign, which reconstructs state after cutover, with pre-copy,
+    which prepares a passive target while the source continues serving.
+    They distinguish total relocation duration from
+    the client-observed completion gap and show when preparation reduces
+    this gap and when heavy mutation load favors drain-then-reassign.
+
+  \item \textbf{The conditional benefits of interruption-aware placement.}
+    Reactive and proactive policies use observed and forecast demand by ingress cluster
+    to choose when and where to relocate. Their evaluation against static
+    placement and offline references identifies when pricing interruption
+    helps: by preventing short round trips or shifting cutovers into
+    low-demand intervals. Forecast-sensitivity experiments further test how prediction
+    error changes these benefits through move timing and unnecessary reversals.
+\end{enumerate}
+
+
+\section{Thesis Structure}
+
+The background chapter introduces the stateful-object model and the cloud,
+durability, routing, lease, and consensus concepts needed to reason about
+relocation across clusters. The related-work chapter
+compares existing object systems and placement policies.
+
+The Design and Implementation chapter develops the ownership, execution,
+persistence, recovery, and relocation mechanisms and describes their
+implementation in the prototype. It states their requirements and assumptions,
+explains their safety properties, and defines reactive and proactive policies
+for choosing when and where to move.
+
+The Method chapter specifies the environments, workloads, measurements, and
+validation procedures. The Results chapter presents the findings on local
+service, recovery, relocation cost, placement decisions, and forecast
+sensitivity. The Discussion connects these findings to mechanism selection
+and demand-aware scheduling. The Conclusion synthesizes the contributions
+and develops directions for future work.
